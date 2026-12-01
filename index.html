@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e12">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Everglade - an endless 3D wilderness. Walk biome-blended terrain, lakes and snowy peaks, day and night, in your browser.">
+<title>Everglade - an endless wilderness</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23235a35'/><path d='M8 2l4 7H2z' fill='%237fb069'/></svg>">
+<style>
+  :root {
+    --ink: rgba(255,255,255,0.92);
+    --ink-dim: rgba(255,255,255,0.55);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0e12; }
+  body {
+    font-family: "Avenir Next", Avenir, "Segoe UI", Inter, -apple-system, Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    -webkit-user-select: none; user-select: none;
+    touch-action: none;
+  }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  /* ---------- HUD ---------- */
+  .hud { position: fixed; pointer-events: none; z-index: 5; }
+  #crosshair {
+    left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+    border-radius: 50%; background: rgba(255,255,255,0.85);
+    box-shadow: 0 0 6px rgba(0,0,0,0.6);
+  }
+  #compass {
+    left: 50%; top: 14px; transform: translateX(-50%);
+    width: min(420px, 60vw); height: 30px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+  }
+  #compass-strip { position: absolute; top: 0; height: 100%; white-space: nowrap; }
+  #compass-strip span {
+    position: absolute; top: 2px; font-size: 12px; letter-spacing: 2px;
+    color: var(--ink-dim); transform: translateX(-50%); font-weight: 600;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.7);
+  }
+  #compass-strip span.card { color: var(--ink); font-size: 14px; }
+  #compass-strip i {
+    position: absolute; top: 20px; width: 1px; height: 6px; background: rgba(255,255,255,0.35);
+    transform: translateX(-0.5px);
+  }
+  #compass-tick {
+    left: 50%; top: 10px; width: 1px; height: 12px; margin-left: -0.5px;
+    background: #ffd47a; box-shadow: 0 0 6px rgba(0,0,0,0.6);
+  }
+  #stats {
+    left: 14px; bottom: 12px; font-size: 11px; letter-spacing: 1.2px;
+    color: var(--ink-dim); text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+    font-variant-numeric: tabular-nums; line-height: 1.7;
+  }
+  #stats b { color: var(--ink); font-weight: 600; }
+
+  #hint {
+    right: 14px; bottom: 12px; text-align: right;
+    font-size: 11px; letter-spacing: 1.2px; color: var(--ink-dim);
+    text-shadow: 0 1px 4px rgba(0,0,0,0.8); line-height: 1.8;
+    transition: opacity 1.2s;
+  }
+
+  /* ---------- vignette ---------- */
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 4;
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(4,8,12,0.28) 100%);
+  }
+
+  /* ---------- title screen ---------- */
+  #title {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 60%, rgba(8,14,18,0.42), rgba(5,9,12,0.78));
+    backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+    cursor: pointer; transition: opacity 0.9s;
+  }
+  #title.hidden { opacity: 0; pointer-events: none; }
+  #title h1 {
+    font-size: clamp(44px, 9vw, 92px); font-weight: 200; letter-spacing: 0.34em;
+    text-indent: 0.34em; color: #f2f6f4;
+    text-shadow: 0 2px 30px rgba(0,0,0,0.5);
+  }
+  #title .sub {
+    margin-top: 14px; font-size: 13px; letter-spacing: 0.42em; text-indent: 0.42em;
+    text-transform: uppercase; color: var(--ink-dim);
+  }
+  #title .go {
+    margin-top: 52px; font-size: 13px; letter-spacing: 0.3em; text-indent: 0.3em;
+    text-transform: uppercase; color: var(--ink);
+    padding: 13px 34px; border: 1px solid rgba(255,255,255,0.35); border-radius: 999px;
+    animation: pulse 2.6s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 0.55; } 50% { opacity: 1; } }
+  #title .keys {
+    margin-top: 30px; font-size: 11px; letter-spacing: 0.2em; color: rgba(255,255,255,0.4);
+    line-height: 2; text-align: center; padding: 0 24px;
+  }
+  #loading {
+    margin-top: 18px; font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase;
+    color: rgba(255,255,255,0.5);
+  }
+
+  /* ---------- pause menu ---------- */
+  #pause {
+    position: fixed; inset: 0; z-index: 18; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(5,9,12,0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #pause.open { display: flex; }
+  #pause .card {
+    background: rgba(16,22,26,0.85); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 14px; padding: 28px 32px; min-width: 300px;
+  }
+  #pause h2 { font-weight: 300; letter-spacing: 0.3em; font-size: 18px; margin-bottom: 18px; text-transform: uppercase; }
+  #pause .row { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; font-size: 12px; letter-spacing: 0.14em; color: var(--ink-dim); }
+  #pause .row .btns { display: flex; gap: 6px; }
+  #pause button {
+    background: rgba(255,255,255,0.07); color: var(--ink); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 7px; padding: 6px 12px; font-size: 11px; letter-spacing: 0.12em; cursor: pointer;
+    font-family: inherit;
+  }
+  #pause button.on { background: rgba(255,255,255,0.85); color: #111; border-color: transparent; }
+  #pause .foot { margin-top: 20px; font-size: 10px; letter-spacing: 0.2em; color: rgba(255,255,255,0.35); text-align: center; }
+
+  /* ---------- touch controls ---------- */
+  #joy { position: fixed; left: 26px; bottom: 26px; width: 120px; height: 120px; z-index: 10; display: none; }
+  #joy .base { position: absolute; inset: 0; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); }
+  #joy .knob { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255,255,255,0.28); }
+  #jump-btn {
+    position: fixed; right: 30px; bottom: 44px; width: 64px; height: 64px; z-index: 10; display: none;
+    border-radius: 50%; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+    color: var(--ink); font-size: 10px; letter-spacing: 2px; font-family: inherit;
+  }
+  body.touch #joy, body.touch #jump-btn { display: block; }
+  body.touch #hint { display: none; }
+  #menubtn { display: none; position: fixed; right: 12px; top: 12px; z-index: 30; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); background: rgba(10,14,18,0.55); color: rgba(255,255,255,0.85); font: 600 11px/1 inherit; letter-spacing: 0.14em; }
+  body.touch #menubtn { display: block; }
+  #fsbtn { position: fixed; right: 12px; top: 12px; z-index: 30; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); background: rgba(10,14,18,0.55); color: rgba(255,255,255,0.85); font: 600 11px/1 inherit; letter-spacing: 0.14em; }
+  body.touch #fsbtn { top: 56px; }
+  body.touch.hide-touch #joy, body.touch.hide-touch #jump-btn { display: none !important; }
+</style>
+</head>
+<body class="ev-stage">
+<div id="app"></div>
+<div id="vignette"></div>
+
+<div class="hud" id="crosshair"></div>
+<div class="hud" id="compass"><div id="compass-strip"></div></div>
+<div class="hud" id="compass-tick"></div>
+<div class="hud" id="stats"></div>
+<div class="hud" id="hint">WASD MOVE &nbsp;&middot;&nbsp; SHIFT SPRINT &nbsp;&middot;&nbsp; SPACE JUMP<br>F FLY &nbsp;&middot;&nbsp; T PAUSE TIME &nbsp;&middot;&nbsp; ESC MENU</div>
+
+<div id="title">
+  <h1>EVERGLADE</h1>
+  <div class="sub">an endless wilderness</div>
+  <div class="go">Click to begin</div>
+  <div class="keys">WASD move &middot; mouse look &middot; shift sprint &middot; space jump &middot; F fly</div>
+  <div id="loading"></div>
+</div>
+
+<div id="pause">
+  <div class="card">
+    <h2>Everglade</h2>
+    <div class="row"><span>QUALITY</span><span class="btns" id="qbtns"></span></div>
+    <div class="row"><span>DAY CYCLE</span><span class="btns"><button id="timebtn">PAUSED</button></span></div>
+    <div class="row"><span>INVERT Y</span><span class="btns"><button id="invybtn">OFF</button></span></div>
+    <div class="row"><span>TOUCH CONTROLS</span><span class="btns"><button id="touchbtn">SHOWN</button></span></div>
+    <div class="row"><span>FLY</span><span class="btns"><button id="flybtn">OFF</button></span></div>
+    <div class="foot ev-foot">CLICK TO RESUME</div>
+  </div>
+</div>
+
+<button id="menubtn" aria-label="Menu">MENU</button>
+<button id="fsbtn" aria-label="Fullscreen">FULLSCREEN</button>
+<div id="joy"><div class="base ev-base"></div><div class="knob ev-knob"></div></div>
+<button id="jump-btn">JUMP</button>
+
+<script type="importmap">
+{ "imports": { "three": "./three.module.min.js" } }
+</script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
