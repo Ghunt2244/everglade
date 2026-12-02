@@ -4,6 +4,7 @@ import * as THREE from './three.module.min.js';
 import { ITEMS, iconURL } from './items.js';
 import { SEA } from './world.js';
 import { sfx } from './survival.js';
+const COOK_MS = 10000;
 
 export const G = 4;           // grid size (metres)
 const WALL_H = 2.8, WALL_T = 0.24, STEP = 0.75, PR = 0.38;
@@ -348,6 +349,7 @@ export class Builder {
   }
   index(p) { p.cellKs = this.cellKeys(p); for (const k of p.cellKs) { let a = this.cells.get(k); if (!a) this.cells.set(k, (a = [])); a.push(p); } }
   remove(p) {
+    if (p.cm) { this.scene.remove(p.cm); p.cm = null; }
     this.group.remove(p.mesh);
     p.mesh.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
     for (const k of p.cellKs) { const a = this.cells.get(k); if (a) { const i = a.indexOf(p); if (i >= 0) a.splice(i, 1); } }
@@ -533,14 +535,16 @@ export class Builder {
     if (p && p.type === 'doorway') { p.rec.o = p.rec.o ? 0 : 1; p.mesh.userData.animTo = p.rec.o ? 1 : 0; this.save(); sfx('place'); return true; }
     if (p && p.type === 'bed') { this.useBed(p); return true; }
     if (p && p.type === 'chest') { this.openChest(p); return true; }
-    if (h && h.def.cook) {
-      const cf = this.nearestCampfire(4.5);
-      if (cf) {
-        if (this.inv.canFit(h.def.cook, 1)) { this.inv.remove(h.id, 1); this.inv.add(h.def.cook, 1); sfx('eat'); this.toast('COOKED ' + ITEMS[h.def.cook].name.toUpperCase()); }
-        else this.toast('INVENTORY FULL');
-        return true;
-      }
-      this.toast('STAND NEAR A CAMPFIRE TO COOK');
+    if (p && p.type === 'campfire' && p.rec.cook && !(h && h.def.cook && false)) {
+      const ck = p.rec.cook, left = COOK_MS - (Date.now() - ck.t0);
+      if (left > 0) { this.toast('STILL COOKING - ' + Math.ceil(left / 1000) + 'S'); return true; }
+      if (!this.inv.canFit(ck.out, 1)) { this.toast('INVENTORY FULL'); return true; }
+      this.inv.add(ck.out, 1); delete p.rec.cook; this.save(); sfx('eat'); this.toast('TOOK ' + ITEMS[ck.out].name.toUpperCase()); return true;
+    }
+    if (h && h.def.cook && p && p.type === 'campfire') {
+      const cf = p;
+      if (cf.rec.cook) { this.toast('FIRE IS BUSY - RIGHT-CLICK THE FIRE TO TAKE FOOD'); return true; }
+      this.inv.remove(h.id, 1); cf.rec.cook = { raw: h.id, out: h.def.cook, t0: Date.now() }; this.save(); sfx('place'); this.surv.hands.swing(); this.toast('COOKING ' + ITEMS[h.id].name.toUpperCase() + ' - READY IN ' + (COOK_MS / 1000) + 'S');
       return true;
     }
     return false;
@@ -651,7 +655,7 @@ export class Builder {
       if (this.ghost) { this.scene.remove(this.ghost); this.ghost.traverse((x) => { if (x.isMesh && x.geometry) x.geometry.dispose(); }); this.ghost = null; this.ghostKey = ''; }
       if (!this.surv.uiOpen) {
         const p = this.rayPiece(5);
-        const names = { window: 'WINDOW - X PICK UP', fence: 'FENCE - X PICK UP', stairs: 'STAIRS - X PICK UP', ramp: 'RAMP - X PICK UP', planter: 'PLANTER - HOLD BERRIES, RIGHT-CLICK TO PLANT', lantern: 'LANTERN - X PICK UP', doorway: 'DOORWAY - RIGHT-CLICK DOOR - X PICK UP', bed: 'BED - RIGHT-CLICK SET SPAWN / SLEEP', chest: 'CHEST - RIGHT-CLICK OPEN', campfire: 'CAMPFIRE - COOK MEAT NEARBY', wall: 'WALL - X PICK UP', foundation: 'FOUNDATION - X PICK UP', roof: 'ROOF - X PICK UP', shelter: 'LEAN-TO - X PICK UP' };
+        const names = { window: 'WINDOW - X PICK UP', fence: 'FENCE - X PICK UP', stairs: 'STAIRS - X PICK UP', ramp: 'RAMP - X PICK UP', planter: 'PLANTER - HOLD BERRIES, RIGHT-CLICK TO PLANT', lantern: 'LANTERN - X PICK UP', doorway: 'DOORWAY - RIGHT-CLICK DOOR - X PICK UP', bed: 'BED - RIGHT-CLICK SET SPAWN / SLEEP', chest: 'CHEST - RIGHT-CLICK OPEN', campfire: 'CAMPFIRE - RIGHT-CLICK WITH RAW FOOD TO COOK', wall: 'WALL - X PICK UP', foundation: 'FOUNDATION - X PICK UP', roof: 'ROOF - X PICK UP', shelter: 'LEAN-TO - X PICK UP' };
         this.surv.targetEl.textContent = this.surv.creatureLabel || (p ? names[p.type] || '' : '');
       }
     }
@@ -671,6 +675,16 @@ export class Builder {
         const f = 1 + Math.sin(this.t * 11 + p.rec.x) * 0.12 + Math.sin(this.t * 17) * 0.08;
         p.flame.scale.set(1 / f * 0.95, f, 1 / f * 0.95); p.flame.rotation.y = this.t * 2;
       }
+      { const ck = p.rec.cook;
+        if (ck && !p.cm) {
+          const cm = new THREE.Group(); const col = ck.out === 'cookedfish' ? 0x7aa5b8 : 0xc8505a;
+          const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.1, 5), new THREE.MeshLambertMaterial({ color: 0x5a3f22 })); stick.rotation.z = Math.PI / 2; cm.add(stick);
+          const food = new THREE.Mesh(ck.out === 'cookedfish' ? new THREE.OctahedronGeometry(0.2, 0) : new THREE.DodecahedronGeometry(0.18, 0), new THREE.MeshLambertMaterial({ color: col }));
+          if (ck.out === 'cookedfish') food.scale.set(1.8, 0.7, 0.8); cm.add(food); p.cmFood = food;
+          cm.position.set(p.rec.x, p.rec.y + 0.75, p.rec.z); p.cm = cm; this.scene.add(cm);
+        }
+        if (!ck && p.cm) { this.scene.remove(p.cm); p.cm = null; p.cmFood = null; }
+        if (p.cm) { const k = Math.min(1, (Date.now() - ck.t0) / COOK_MS); p.cmFood.material.color.setHex(0x000000).lerpColors(new THREE.Color(ck.out === 'cookedfish' ? 0x7aa5b8 : 0xc8505a), new THREE.Color(ck.out === 'cookedfish' ? 0xc88a4a : 0x8c4a2a), k); p.cm.rotation.y = 0.6; } }
       fires.push([d2, p]);
       if (d2 < 0.75 * 0.75 && Math.abs(o.y - 1.7 - p.rec.y) < 1) { this.burn = (this.burn || 0) + dt; if (this.burn > 0.5) { this.burn = 0; this.surv.damage(6, 'You stood in a fire.'); } }
     }
