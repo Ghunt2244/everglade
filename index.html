@@ -129,6 +129,21 @@
   }
   #pause button.on { background: rgba(255,255,255,0.85); color: #111; border-color: transparent; }
   #pause .foot { margin-top: 20px; font-size: 10px; letter-spacing: 0.2em; color: rgba(255,255,255,0.35); text-align: center; }
+  #homelist { margin: 2px 0 0; }
+  #homelist .hrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 11px; letter-spacing: 0.12em; color: var(--ink-dim); }
+  #homelist .hrow .hname { flex: 1; color: var(--ink); white-space: nowrap; }
+  #homelist .hrow button { padding: 4px 10px; font-size: 10px; }
+  #homelist .hempty { font-size: 10px; letter-spacing: 0.16em; color: rgba(255,255,255,0.3); margin: 8px 0 2px; }
+
+  /* ---------- toast ---------- */
+  #toast {
+    position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%) translateY(8px);
+    z-index: 15; padding: 9px 18px; border-radius: 999px;
+    background: rgba(10,14,18,0.72); border: 1px solid rgba(255,255,255,0.16);
+    font-size: 11px; letter-spacing: 0.24em; color: var(--ink); white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: opacity 0.35s, transform 0.35s;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
   /* ---------- touch controls ---------- */
   #joy { position: fixed; left: 26px; bottom: 26px; width: 120px; height: 120px; z-index: 10; display: none; }
@@ -156,13 +171,13 @@
 <div class="hud" id="compass"><div id="compass-strip"></div></div>
 <div class="hud" id="compass-tick"></div>
 <div class="hud" id="stats"></div>
-<div class="hud" id="hint">WASD MOVE &nbsp;&middot;&nbsp; SHIFT SPRINT &nbsp;&middot;&nbsp; SPACE JUMP<br>F FLY &nbsp;&middot;&nbsp; T PAUSE TIME &nbsp;&middot;&nbsp; ESC MENU</div>
+<div class="hud" id="hint">WASD MOVE &nbsp;&middot;&nbsp; SHIFT SPRINT &nbsp;&middot;&nbsp; SPACE JUMP<br>F FLY &nbsp;&middot;&nbsp; H SET HOME &nbsp;&middot;&nbsp; 1-9 GO HOME &nbsp;&middot;&nbsp; ESC MENU</div>
 
 <div id="title">
   <h1>EVERGLADE</h1>
   <div class="sub">an endless wilderness</div>
   <div class="go">Click to begin</div>
-  <div class="keys">WASD move &middot; mouse look &middot; shift sprint &middot; space jump &middot; F fly</div>
+  <div class="keys">WASD move &middot; mouse look &middot; shift sprint &middot; space jump &middot; F fly &middot; H set home &middot; 1-9 go home</div>
   <div id="loading"></div>
 </div>
 
@@ -174,6 +189,8 @@
     <div class="row"><span>INVERT Y</span><span class="btns"><button id="invybtn">OFF</button></span></div>
     <div class="row"><span>TOUCH CONTROLS</span><span class="btns"><button id="touchbtn">SHOWN</button></span></div>
     <div class="row"><span>FLY</span><span class="btns"><button id="flybtn">OFF</button></span></div>
+    <div class="row"><span>HOME SPOTS</span><span class="btns"><button id="sethomebtn">SET HERE</button></span></div>
+    <div id="homelist"></div>
     <div class="foot ev-foot">CLICK TO RESUME</div>
   </div>
 </div>
@@ -181,6 +198,7 @@
 <button id="menubtn" aria-label="Menu">MENU</button>
 <button id="fsbtn" aria-label="Fullscreen">FULLSCREEN</button>
 <div id="joy"><div class="base ev-base"></div><div class="knob ev-knob"></div></div>
+<div id="toast"></div>
 <button id="jump-btn">JUMP</button>
 
 <script type="importmap">

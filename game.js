@@ -267,9 +267,99 @@ function setFly(v) {
 }
 flybtn.onclick = () => setFly(!controls.fly);
 
+// ---------- home spots ----------
+// Multiple saved spots: H sets one at the current position, number keys 1-9
+// jump back, and the pause menu lists them with GO / DEL. Persisted per device.
+const MAX_HOMES = 9;
+let homes = [];
+try {
+  const raw = JSON.parse(localStorage.getItem('ev-homes') || '[]');
+  if (Array.isArray(raw)) homes = raw.filter((h) => h && isFinite(h.x) && isFinite(h.z)).slice(0, MAX_HOMES);
+} catch (e) {}
+
+const toastEl = document.getElementById('toast');
+let toastTimer = 0;
+function toast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+function saveHomes() {
+  try { localStorage.setItem('ev-homes', JSON.stringify(homes)); } catch (e) {}
+}
+
+const homelistEl = document.getElementById('homelist');
+function renderHomes() {
+  if (!homelistEl) return;
+  homelistEl.innerHTML = '';
+  if (!homes.length) {
+    const d = document.createElement('div');
+    d.className = 'hempty';
+    d.textContent = 'NONE YET - PRESS H OR SET HERE';
+    homelistEl.appendChild(d);
+    return;
+  }
+  homes.forEach((h, i) => {
+    const row = document.createElement('div');
+    row.className = 'hrow';
+    const name = document.createElement('span');
+    name.className = 'hname';
+    name.textContent = `HOME ${i + 1}  (${Math.round(h.x)}, ${Math.round(h.z)})`;
+    const go = document.createElement('button');
+    go.textContent = 'GO';
+    go.onclick = () => { goHome(i); resume(); };
+    const del = document.createElement('button');
+    del.textContent = 'DEL';
+    del.onclick = () => {
+      homes.splice(i, 1);
+      saveHomes();
+      renderHomes();
+      toast(`HOME ${i + 1} DELETED`);
+    };
+    row.appendChild(name); row.appendChild(go); row.appendChild(del);
+    homelistEl.appendChild(row);
+  });
+}
+
+function setHomeHere() {
+  if (homes.length >= MAX_HOMES) { toast(`HOME LIST FULL - DELETE ONE FIRST`); return; }
+  homes.push({
+    x: camera.position.x,
+    y: camera.position.y,
+    z: camera.position.z,
+    yaw: controls.yaw,
+    pitch: controls.pitch,
+  });
+  saveHomes();
+  renderHomes();
+  toast(`HOME ${homes.length} SAVED`);
+}
+
+function goHome(i) {
+  const h = homes[i];
+  if (!h) return;
+  const y = isFinite(h.y) ? h.y : world.height(h.x, h.z) + 1.7;
+  camera.position.set(h.x, y, h.z);
+  if (isFinite(h.yaw)) controls.yaw = h.yaw;
+  if (isFinite(h.pitch)) controls.pitch = h.pitch;
+  controls.vel.set(0, 0, 0);
+  controls.grounded = false;
+  streamer.lastCx = 1e9; // force terrain refresh around the new spot
+  toast(`HOME ${i + 1}`);
+}
+
+const sethomebtn = document.getElementById('sethomebtn');
+if (sethomebtn) sethomebtn.onclick = () => setHomeHere();
+renderHomes();
+
 controls.onKey = (code) => {
   if (code === 'KeyF') setFly(!controls.fly);
   if (code === 'KeyT') timebtn.onclick();
+  if (code === 'KeyH' && started) setHomeHere();
+  if (started && /^Digit[1-9]$/.test(code)) goHome(Number(code.slice(5)) - 1);
   if (code === 'Space') { /* keep page from scrolling */ }
 };
 document.addEventListener('keydown', (e) => {
@@ -347,6 +437,9 @@ window.EV = {
   setTime(t) { sky.time = t; },
   pauseTime(v) { sky.paused = v; },
   fly(v) { setFly(v); },
+  get homes() { return homes; },
+  setHome: setHomeHere,
+  goHome,
   start,
 };
 

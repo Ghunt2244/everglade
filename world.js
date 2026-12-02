@@ -89,7 +89,9 @@ export function makeWorld(seed) {
     const hills = fbm(nBase, x / 170, z / 170, 4);
     const detail = nDetail(x / 43, z / 43);
     const mg = m * m * (3 - 2 * m); // gate ridged relief (and its fold creases) to true mountain zones
-    return c * 42 + mg * Math.pow(r, 1.7) * 150 + hills * 9 + detail * 2.4 + 5;
+    // clamp r: the soft-abs ridged sum can dip below 0, and pow(negative, 1.7) is
+    // NaN - NaN vertices used to punch holes in chunks (the "tearing" glitch)
+    return c * 42 + mg * Math.pow(Math.max(0, r), 1.7) * 150 + hills * 9 + detail * 2.4 + 5;
   }
   function moisture(x, z) {
     return clamp01(fbm(nMoist, x / 700 + 3.1, z / 700 - 8.7, 4) * 0.5 + 0.5);

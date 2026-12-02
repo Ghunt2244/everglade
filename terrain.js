@@ -196,17 +196,23 @@ export function buildChunkGeometry(world, cx, cz, lod, heights) {
   const Cl = new Float32Array((skirtBase + skirtCount) * 3);
   const U = new Float32Array((skirtBase + skirtCount) * 2);
   P.set(posArr); Cl.set(colArr); U.set(uvArr);
-  const drop = size * 0.08 + 6;
-  const inset = step * 1.6;
+  // Skirts seal the gaps between chunks (LOD borders especially). They hang
+  // straight down at the true border line and slant slightly OUTWARD as they
+  // drop. An inward-inset skirt leaves a see-through slit under the edge lip
+  // when the neighbor's surface sits lower (the classic chunk crack). The
+  // outward slant keeps two same-LOD neighbors' curtains from overlapping,
+  // which would z-fight.
+  const drop = size * 0.10 + 8;
+  const outset = step * 0.6;
   let sv = skirtBase;
-  const addSkirtEdge = (edgeIdxFn, inX, inZ) => {
+  const addSkirtEdge = (edgeIdxFn, outX, outZ) => {
     const start = sv;
     for (let t = 0; t <= GRID; t++) {
       const src = edgeIdxFn(t);
       const dst = start + t;
-      P[dst * 3] = P[src * 3] + inX * inset;
+      P[dst * 3] = P[src * 3] + outX * outset;
       P[dst * 3 + 1] = P[src * 3 + 1] - drop;
-      P[dst * 3 + 2] = P[src * 3 + 2] + inZ * inset;
+      P[dst * 3 + 2] = P[src * 3 + 2] + outZ * outset;
       Cl[dst * 3] = Cl[src * 3]; Cl[dst * 3 + 1] = Cl[src * 3 + 1]; Cl[dst * 3 + 2] = Cl[src * 3 + 2];
       U[dst * 2] = U[src * 2]; U[dst * 2 + 1] = U[src * 2 + 1];
       if (t < GRID) {
@@ -218,47 +224,67 @@ export function buildChunkGeometry(world, cx, cz, lod, heights) {
     }
     sv += GRID + 1;
   };
-  addSkirtEdge((t) => t, 0, 1);                            // top row (j=0)
-  addSkirtEdge((t) => GRID * inner + t, 0, -1);            // bottom row (j=GRID)
-  addSkirtEdge((t) => t * inner, 1, 0);                    // left col (i=0)
-  addSkirtEdge((t) => t * inner + GRID, -1, 0);            // right col (i=GRID)
+  addSkirtEdge((t) => t, 0, -1);                           // top row (j=0)
+  addSkirtEdge((t) => GRID * inner + t, 0, 1);             // bottom row (j=GRID)
+  addSkirtEdge((t) => t * inner, -1, 0);                   // left col (i=0)
+  addSkirtEdge((t) => t * inner + GRID, 1, 0);             // right col (i=GRID)
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(Cl, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
   geo.setIndex(new THREE.BufferAttribute(indices.subarray(0, k), 1));
-  geo.computeVertexNormals();
-  const nrm = geo.attributes.normal;
-  // soften shading across sharp fold creases: 3x3 blur of normals on the inner grid
+
+  // Normals from the heightfield gradient (central differences) over the FULL
+  // sample grid including the edge ring, then two 3x3 smoothing passes to keep
+  // fold creases soft. Every input is a world-space sample, so a border vertex
+  // gets the identical normal from both chunks that share it. Per-chunk
+  // computeVertexNormals averaged faces only inside each chunk, which made
+  // border normals differ between neighbors - the visible chunk-grid seams.
+  const nrmArr = new Float32Array((skirtBase + skirtCount) * 3);
   {
-    const a = nrm.array;
-    const tmp = new Float32Array(skirtBase * 3);
+    const gn = new Float32Array(n * n * 3);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const il = i > 0 ? i - 1 : 0, ir = i < n - 1 ? i + 1 : n - 1;
+        const jt = j > 0 ? j - 1 : 0, jb = j < n - 1 ? j + 1 : n - 1;
+        const hx = (heights[j * n + ir] - heights[j * n + il]) / ((ir - il) * step);
+        const hz = (heights[jb * n + i] - heights[jt * n + i]) / ((jb - jt) * step);
+        const d = (j * n + i) * 3;
+        const inv = 1 / Math.hypot(hx, 1, hz);
+        gn[d] = -hx * inv; gn[d + 1] = inv; gn[d + 2] = -hz * inv;
+      }
+    }
     for (let pass = 0; pass < 2; pass++) {
-      tmp.set(a.subarray(0, skirtBase * 3));
-      for (let j = 0; j < inner; j++) {
-        for (let i = 0; i < inner; i++) {
+      const tmp = gn.slice();
+      for (let j = 1; j < n - 1; j++) {
+        for (let i = 1; i < n - 1; i++) {
           let nx = 0, ny = 0, nz = 0;
           for (let dj = -1; dj <= 1; dj++) {
-            const jj = j + dj; if (jj < 0 || jj >= inner) continue;
             for (let di = -1; di <= 1; di++) {
-              const ii = i + di; if (ii < 0 || ii >= inner) continue;
-              const s = (jj * inner + ii) * 3;
+              const s = ((j + dj) * n + (i + di)) * 3;
               nx += tmp[s]; ny += tmp[s + 1]; nz += tmp[s + 2];
             }
           }
-          const d = (j * inner + i) * 3;
+          const d = (j * n + i) * 3;
           const l = Math.hypot(nx, ny, nz) || 1;
-          a[d] = nx / l; a[d + 1] = ny / l; a[d + 2] = nz / l;
+          gn[d] = nx / l; gn[d + 1] = ny / l; gn[d + 2] = nz / l;
         }
       }
     }
+    for (let j = 0; j < inner; j++) {
+      for (let i = 0; i < inner; i++) {
+        const s = ((j + EDGE) * n + (i + EDGE)) * 3;
+        const d = (j * inner + i) * 3;
+        nrmArr[d] = gn[s]; nrmArr[d + 1] = gn[s + 1]; nrmArr[d + 2] = gn[s + 2];
+      }
+    }
+    // skirt walls take light like the ground so LOD gaps never read as black gashes
+    for (let vi = skirtBase; vi < skirtBase + skirtCount; vi++) {
+      nrmArr[vi * 3] = 0; nrmArr[vi * 3 + 1] = 1; nrmArr[vi * 3 + 2] = 0;
+    }
   }
-  // skirt walls take light like the ground so LOD gaps never read as black gashes
-  for (let vi = skirtBase; vi < skirtBase + skirtCount; vi++) {
-    nrm.setXYZ(vi, 0, 1, 0);
-  }
-  nrm.needsUpdate = true;
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrmArr, 3));
   geo.computeBoundingSphere();
   return geo;
 }
