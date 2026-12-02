@@ -68,6 +68,35 @@ export const HELD = {
   chest: () => { const g = new THREE.Group(); g.add(box(0.2, 0.12, 0.13, 0x8a5a2a, 0, 0, 0)); g.add(box(0.2, 0.05, 0.13, 0xa06a34, 0, 0.08, 0)); return g; },
 };
 
+// extra held models for items that had none
+HELD.fish = () => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshLambertMaterial({ color: 0x7aa5b8 })); b.scale.set(2.0, 0.7, 0.8); g.add(b); const t = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.08, 3), new THREE.MeshLambertMaterial({ color: 0x5c8aa0 })); t.rotation.z = Math.PI / 2; t.position.x = 0.19; g.add(t); g.rotation.y = Math.PI / 2; return g; };
+HELD.cookedfish = () => { const g = HELD.fish(); g.children.forEach((c) => c.material.color.setHex(c === g.children[0] ? 0xc88a4a : 0x9a6a38)); return g; };
+HELD.window = () => { const g = new THREE.Group(); g.add(box(0.22, 0.2, 0.03, 0xc79a5e, 0, 0, 0)); g.add(box(0.12, 0.1, 0.035, 0x9fd0e6, 0, 0.01, 0)); return g; };
+HELD.stonewall = () => box(0.22, 0.2, 0.04, 0x8b8f94, 0, 0, 0);
+HELD.stairs = () => { const g = new THREE.Group(); for (let i = 0; i < 4; i++) g.add(box(0.2, 0.04, 0.05, 0xc79a5e, 0, i * 0.04, -i * 0.05)); return g; };
+HELD.ramp = () => box(0.2, 0.03, 0.26, 0xc79a5e, 0, 0, 0).rotateX(0.35);
+HELD.fence = () => { const g = new THREE.Group(); g.add(box(0.03, 0.2, 0.03, 0x6b4a2b, -0.09, 0, 0), box(0.03, 0.2, 0.03, 0x6b4a2b, 0.09, 0, 0), box(0.22, 0.03, 0.02, 0x8a6238, 0, 0.04, 0), box(0.22, 0.03, 0.02, 0x8a6238, 0, -0.03, 0)); return g; };
+HELD.planter = () => { const g = new THREE.Group(); g.add(box(0.2, 0.08, 0.14, 0x8a6238, 0, 0, 0), box(0.17, 0.02, 0.11, 0x4a3320, 0, 0.045, 0)); return g; };
+HELD.lantern = () => { const g = new THREE.Group(); g.add(box(0.06, 0.02, 0.06, 0x333333, 0, -0.06, 0), box(0.06, 0.02, 0.06, 0x333333, 0, 0.06, 0)); const gl = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.05), new THREE.MeshBasicMaterial({ color: 0xffc96a })); g.add(gl); const h = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 4, 8, Math.PI), new THREE.MeshLambertMaterial({ color: 0x333333 })); h.position.y = 0.07; g.add(h); return g; };
+
+// Per-item grip: where the item sits relative to the hand's palm socket.
+// pos in metres (palm-local), rot in radians (x, y, z), scale multiplier. Anything not listed uses DEFAULT_GRIP.
+// Tune these live: EVHANDS.setGrip('pickaxe', { pos: [0, 0.02, -0.05], rot: [0, 0, 0] })
+export const DEFAULT_GRIP = { pos: [0, 0, 0], rot: [0, 0, 0], scale: 1 };
+export const BLOCK_SCALE = { scale: 0.62 };
+export const GRIP = {};
+// long handled tools: slide forward so the butt of the handle sits in the palm instead of running back through the forearm
+for (const id of ['axe', 'club', 'pickaxe', 'ironaxe', 'ironpick', 'stick']) GRIP[id] = { pos: [0, 0.015, -0.13], rot: [0.12, 0, 0] };
+GRIP.spear = { pos: [0, 0.01, -0.2], rot: [0.1, 0, 0] };
+GRIP.rod = { pos: [0, 0.02, -0.14], rot: [0.3, 0, 0] };
+GRIP.ironsword = { pos: [0, 0.02, -0.04], rot: [0.1, 0, 0] };
+GRIP.bow = { pos: [0, 0.045, -0.06], rot: [0, 0, 0] };
+GRIP.crossbow = { pos: [0, 0.02, -0.1], rot: [0.05, 0, 0] };
+GRIP.lantern = { pos: [0, 0.07, -0.06] };
+GRIP.canteen = { pos: [0, 0.065, -0.05] };
+GRIP.stew = { pos: [0, 0.05, -0.05] };
+for (const id of ['foundation', 'wall', 'doorway', 'roof', 'road', 'shelter', 'bed', 'chest', 'campfire']) GRIP[id] = { scale: 0.62 };
+
 export class Hands {
   constructor() {
     this.scene = new THREE.Scene();
@@ -82,6 +111,12 @@ export class Hands {
     this.R = makeArm(1);
     this.L = makeArm(-1);
     this.root.add(this.R.pivot, this.L.pivot);
+    // dedicated palm socket: every held item hangs off this, so the arm animation carries it with no per-frame syncing
+    this.handSocket = new THREE.Group(); this.handSocket.name = 'handSocket';
+    this.handSocket.position.set(0, 0.03, -0.08);
+    this.R.hand.add(this.handSocket);
+    this.gripNode = new THREE.Group(); this.gripNode.name = 'gripOffset';
+    this.handSocket.add(this.gripNode);
     this.R.pivot.position.set(0.3, -0.36, -0.1);
     this.L.pivot.position.set(-0.3, -0.36, -0.1);
     this.heldId = null;
@@ -101,15 +136,25 @@ export class Hands {
 
   swing() { if (this.swingT < 0) this.swingT = 0; }
 
+  getGrip(id) { const g = GRIP[id] || {}; return { pos: g.pos || DEFAULT_GRIP.pos, rot: g.rot || DEFAULT_GRIP.rot, scale: g.scale || 1 }; }
+
+  setGrip(id, g) { GRIP[id] = { ...(GRIP[id] || {}), ...g }; if (id === this.heldId) this.applyGrip(); }
+
+  applyGrip() {
+    const g = this.getGrip(this.heldId), n = this.gripNode;
+    n.position.set(g.pos[0], g.pos[1], g.pos[2]);
+    n.rotation.set(g.rot[0], g.rot[1], g.rot[2]);
+    n.scale.setScalar(g.scale);
+  }
+
   setHeld(id) {
     if (id === this.heldId) return;
     this.heldId = id;
-    if (this.heldMesh) { this.R.hand.remove(this.heldMesh); this.heldMesh = null; }
+    if (this.heldMesh) { this.gripNode.remove(this.heldMesh); this.heldMesh = null; }
     if (id && HELD[id]) {
       this.heldMesh = HELD[id]();
-      this.heldMesh.position.add(new THREE.Vector3(0, 0.03, -0.08));
-      if (['foundation', 'wall', 'doorway', 'roof', 'road', 'shelter', 'bed', 'chest', 'campfire'].includes(id)) this.heldMesh.scale.setScalar(0.62);
-      this.R.hand.add(this.heldMesh);
+      this.gripNode.add(this.heldMesh);
+      this.applyGrip();
     }
   }
 
