@@ -7,6 +7,8 @@ import { makeWater } from './water.js';
 import { GenPool, makeTerrainMaterial, TerrainStreamer } from './terrain.js';
 import { TreeField, GrassField, CloudField, Motes } from './vegetation.js';
 import { Controls } from './controls.js';
+import { Hands } from './hands.js';
+import { Inventory, ITEMS } from './inventory.js';
 
 const params = new URLSearchParams(location.search);
 let savedQ = null;
@@ -35,6 +37,7 @@ const camera = new THREE.PerspectiveCamera(71, viewW() / viewH(), 0.1, 7000);
 const onResize = () => {
   camera.aspect = viewW() / viewH();
   camera.updateProjectionMatrix();
+  if (typeof hands !== 'undefined') hands.resize(camera.aspect);
   renderer.setSize(viewW(), viewH());
 };
 addEventListener('resize', onResize);
@@ -60,6 +63,10 @@ let grass = new GrassField(scene, world, grassPerChunk, 64);
 let clouds = new CloudField(scene, quality.clouds);
 const motes = new Motes(scene);
 const controls = new Controls(camera, renderer.domElement, world);
+const hands = new Hands();
+hands.resize(camera.aspect);
+const inv = new Inventory({ scene, world, camera, onToast: (m) => toast(m) });
+renderer.autoClear = false;
 
 streamer.onChunkReady = (cx, cz, lod) => {
   if (lod > 1) return;
@@ -172,7 +179,7 @@ function openPause() {
 }
 titleEl.addEventListener('click', start);
 pauseEl.addEventListener('click', (e) => { if (e.target === pauseEl || e.target.classList.contains('ev-foot')) resume(); });
-controls.onEscape = () => { if (started && !('ontouchstart' in window && !window.matchMedia('(pointer:fine)').matches)) openPause(); };
+controls.onEscape = () => { if (inv.open) return; if (started && !('ontouchstart' in window && !window.matchMedia('(pointer:fine)').matches)) openPause(); };
 
 // pause menu buttons
 // quality applies in place: navigating to change ?q= would kill the File viewer's
@@ -356,12 +363,27 @@ if (sethomebtn) sethomebtn.onclick = () => setHomeHere();
 renderHomes();
 
 controls.onKey = (code) => {
+  if (started && (code === 'KeyI' || code === 'KeyE')) { toggleInv(); return; }
+  if (inv.open) { if (code === 'Escape') toggleInv(); return; }
+  if (started && code === 'BracketRight') inv.select(inv.sel + 1);
+  if (started && code === 'BracketLeft') inv.select(inv.sel - 1);
+  if (started && code === 'KeyQ') inv.dropSelected();
   if (code === 'KeyF') setFly(!controls.fly);
   if (code === 'KeyT') timebtn.onclick();
   if (code === 'KeyH' && started) setHomeHere();
   if (started && /^Digit[1-9]$/.test(code)) goHome(Number(code.slice(5)) - 1);
   if (code === 'Space') { /* keep page from scrolling */ }
 };
+function toggleInv() {
+  if (!started) return;
+  if (inv.open) { inv.close(); controls.enabled = true; controls.requestLock(); }
+  else { inv.openPanel(); controls.enabled = false; controls.keys.clear(); try { document.exitPointerLock?.(); } catch (e) {} }
+}
+inv.btn.onclick = (e) => { e.stopPropagation(); toggleInv(); };
+document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && inv.open) toggleInv(); });
+document.addEventListener('wheel', (e) => { if (started && controls.locked && !inv.open) inv.select(inv.sel + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
+document.addEventListener('mousedown', (e) => { if (e.button === 0 && started && controls.locked && !inv.open) hands.swing(); });
+renderer.domElement.addEventListener('touchstart', () => { if (document.body.classList.contains('touch') && started) { /* tap = swing */ hands.swing(); } }, { passive: true });
 document.addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.code === 'Escape' && !controls.locked) openPause();
@@ -397,6 +419,13 @@ function tick() {
   }
 
   controls.update(dt);
+  hands.setHeld(inv.held());
+  hands.update(dt, {
+    speed: Math.hypot(controls.vel.x, controls.vel.z), grounded: controls.grounded, vy: controls.vel.y,
+    sprint: controls.keys.has('ShiftLeft') || controls.keys.has('ShiftRight'), fly: controls.fly,
+    bobPhase: controls.bobPhase, bobAmp: controls.bobAmp, yaw: controls.yaw, pitch: controls.pitch,
+  });
+  if (started) inv.update(dt, camera.position, !inv.open);
   sky.advance(dt);
   sky.update(camera.position);
   env.horizonUniform.value.copy(sky.uniforms.uHorizon.value);
@@ -412,11 +441,15 @@ function tick() {
     loadingEl.textContent = r >= 1 ? '' : `SHAPING THE VALLEY - ${Math.round(r * 100)}%`;
   }
 
+  renderer.clear();
   renderer.render(scene, camera);
+  if (started) hands.render(renderer);
 }
 
 // ---------- debug interface ----------
 window.THREE = THREE;
+window.EVINV = inv;
+window.EVHANDS = hands;
 window.__world = { grass, trees, scene, renderer, camera };
 window.EV = {
   get ready() { return streamer.readyNear(camera.position.x, camera.position.z, 2) >= 1; },

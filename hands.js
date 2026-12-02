@@ -1,0 +1,197 @@
+// EVERGLADE - first-person hands: drawn in their own pass on top of the world so they never clip into terrain
+import * as THREE from './three.module.min.js';
+
+const SKIN = 0xe2b48f, SLEEVE = 0x3f6b4f, CUFF = 0x2b4a38;
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function box(w, h, d, color, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+  m.position.set(x, y, z);
+  return m;
+}
+
+function makeArm(side) {
+  // side: +1 right, -1 left. Arm points along -Z from the shoulder pivot.
+  const pivot = new THREE.Group();
+  const arm = new THREE.Group();
+  pivot.add(arm);
+  arm.add(box(0.13, 0.13, 0.34, SLEEVE, 0, 0, -0.17));
+  arm.add(box(0.14, 0.14, 0.05, CUFF, 0, 0, -0.36));
+  arm.add(box(0.1, 0.1, 0.22, SKIN, 0, 0, -0.5));
+  const hand = new THREE.Group();
+  hand.position.set(0, 0, -0.63);
+  hand.add(box(0.115, 0.05, 0.11, SKIN, 0, 0, -0.05));
+  const fingers = [];
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.Group();
+    f.position.set((i - 1.5) * 0.028, 0, -0.105);
+    f.add(box(0.024, 0.03, 0.07, SKIN, 0, 0, -0.035));
+    hand.add(f);
+    fingers.push(f);
+  }
+  const thumb = new THREE.Group();
+  thumb.position.set(-side * 0.065, -0.005, -0.04);
+  thumb.add(box(0.03, 0.03, 0.065, SKIN, 0, 0, -0.03));
+  thumb.rotation.y = side * 0.5;
+  hand.add(thumb);
+  arm.add(hand);
+  return { pivot, arm, hand, fingers, thumb };
+}
+
+const HELD = {
+  stick: () => box(0.035, 0.035, 0.55, 0x7a5430, 0, 0, -0.1),
+  stone: () => { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.075, 0), new THREE.MeshLambertMaterial({ color: 0x8b8f94 })); return m; },
+  berries: () => { const g = new THREE.Group(); for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshLambertMaterial({ color: 0xb02a4a })); b.position.set((i - 1) * 0.05, i === 1 ? 0.04 : 0, 0); g.add(b); } return g; },
+  shell: () => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.07, 7), new THREE.MeshLambertMaterial({ color: 0xf2d9c4 })); m.rotation.x = Math.PI / 2; return m; },
+  feather: () => box(0.03, 0.005, 0.3, 0xeeeeee, 0, 0, -0.05),
+  flower: () => { const g = new THREE.Group(); g.add(box(0.012, 0.012, 0.3, 0x3d8f3d, 0, 0, 0.05)); const h = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshLambertMaterial({ color: 0xf2b134 })); h.position.z = -0.12; g.add(h); return g; },
+  crystal: () => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), new THREE.MeshLambertMaterial({ color: 0x6fd6ff, emissive: 0x1a5f80 })); m.scale.y = 1.6; return m; },
+};
+
+export class Hands {
+  constructor() {
+    this.scene = new THREE.Scene();
+    this.cam = new THREE.PerspectiveCamera(62, 1, 0.02, 10);
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const sun = new THREE.DirectionalLight(0xfff1dd, 1.6);
+    sun.position.set(-0.4, 1, 0.6);
+    this.scene.add(sun);
+    this.root = new THREE.Group();
+    this.root.scale.setScalar(0.6);
+    this.scene.add(this.root);
+    this.R = makeArm(1);
+    this.L = makeArm(-1);
+    this.root.add(this.R.pivot, this.L.pivot);
+    this.R.pivot.position.set(0.3, -0.36, -0.1);
+    this.L.pivot.position.set(-0.3, -0.36, -0.1);
+    this.heldId = null;
+    this.heldMesh = null;
+    this.t = 0;
+    this.swingT = -1;
+    this.landDip = 0;
+    this.wasGrounded = true;
+    this.lastVy = 0;
+    this.lookX = 0; this.lookY = 0;
+    this.lastYaw = 0; this.lastPitch = 0;
+    // smoothed pose values
+    this.s = { sprint: 0, air: 0, fly: 0, held: 0 };
+  }
+
+  resize(aspect) { this.cam.aspect = aspect; this.cam.updateProjectionMatrix(); }
+
+  swing() { if (this.swingT < 0) this.swingT = 0; }
+
+  setHeld(id) {
+    if (id === this.heldId) return;
+    this.heldId = id;
+    if (this.heldMesh) { this.R.hand.remove(this.heldMesh); this.heldMesh = null; }
+    if (id && HELD[id]) {
+      this.heldMesh = HELD[id]();
+      this.heldMesh.position.add(new THREE.Vector3(0, 0.03, -0.08));
+      this.R.hand.add(this.heldMesh);
+    }
+  }
+
+  // st: {speed, grounded, vy, sprint, fly, bobPhase, bobAmp, yaw, pitch}
+  update(dt, st) {
+    this.t += dt;
+    const t = this.t, s = this.s;
+    const k = (r) => Math.min(1, r * dt);
+    s.sprint = lerp(s.sprint, st.sprint && st.speed > 3 && st.grounded ? 1 : 0, k(8));
+    s.air = lerp(s.air, st.grounded || st.fly ? 0 : 1, k(14));
+    s.fly = lerp(s.fly, st.fly ? 1 : 0, k(5));
+    s.held = lerp(s.held, this.heldId ? 1 : 0, k(9));
+
+    // landing dip
+    if (st.grounded && !this.wasGrounded) this.landDip = Math.min(1, -this.lastVy / 14);
+    this.wasGrounded = st.grounded;
+    this.lastVy = st.vy;
+    this.landDip = lerp(this.landDip, 0, k(7));
+
+    // look lag
+    let dyaw = st.yaw - this.lastYaw, dpit = st.pitch - this.lastPitch;
+    this.lastYaw = st.yaw; this.lastPitch = st.pitch;
+    if (dyaw > Math.PI) dyaw -= Math.PI * 2; if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.lookX = lerp(this.lookX, Math.max(-0.12, Math.min(0.12, dyaw * 3)), k(10));
+    this.lookY = lerp(this.lookY, Math.max(-0.12, Math.min(0.12, dpit * 3)), k(10));
+
+    const walk = st.bobAmp * (0.55 + 0.45 * Math.min(1, st.speed / 5));
+    const ph = st.bobPhase;
+    const swingAmp = lerp(1, 1.6, s.sprint);
+    const breathe = Math.sin(t * 1.6) * 0.006;
+
+    // swing animation 0..1
+    let sw = 0;
+    if (this.swingT >= 0) {
+      this.swingT += dt / 0.32;
+      if (this.swingT >= 1) this.swingT = -1; else sw = Math.sin(this.swingT * Math.PI);
+    }
+
+    for (const side of [1, -1]) {
+      const a = side === 1 ? this.R : this.L;
+      const isR = side === 1;
+      const opp = isR ? 1 : -1;
+      // base: arm pointing forward and slightly inward, rising from the lower corner
+      let rx = 0.34 + s.sprint * 0.08;           // pitch up
+      let ry = side * (0.1 - s.sprint * 0.05);  // yaw inward
+      let rz = side * 0.05;
+      let px = side * (0.4 - s.sprint * 0.1), py = -0.5 + breathe, pz = -0.1 - s.sprint * 0.02;
+
+      // walk swing: forward/back and up/down, opposite arms alternate
+      const w = Math.sin(ph + (isR ? 0 : Math.PI)) * walk * swingAmp;
+      rx += w * 0.14;
+      pz += w * -0.09 * swingAmp;
+      py += Math.abs(Math.cos(ph)) * -0.015 * walk + Math.sin(ph * 2) * 0.01 * walk;
+      px += Math.cos(ph + (isR ? 0 : Math.PI)) * 0.012 * walk;
+
+      // airborne: arms lift and flare out; rising lifts more than falling
+      const lift = st.vy > 0 ? 1 : 0.55;
+      rx += s.air * (0.16 * lift + 0.04);
+      ry += side * s.air * 0.12;
+      py += s.air * 0.05 * lift;
+      px += side * s.air * 0.07;
+
+      // flying: arms spread forward like gliding
+      rx += s.fly * 0.12 + Math.sin(t * 1.3 + side) * 0.03 * s.fly;
+      ry += side * s.fly * 0.2;
+      rz += side * s.fly * 0.25;
+
+      // landing dip
+      py -= this.landDip * 0.12;
+      rx -= this.landDip * 0.3;
+
+      // look lag
+      px -= this.lookX * 0.4; py += this.lookY * 0.25;
+      ry += this.lookX * 0.6;
+
+      // right arm: holding an item brings it up toward the centre
+      if (isR) {
+        rx += s.held * 0.12;
+        px -= s.held * 0.06;
+        py += s.held * 0.05;
+        ry += s.held * 0.1;
+        // swing: raise then chop down across the body
+        if (sw > 0) {
+          const p = this.swingT;
+          const ease = p < 0.35 ? (p / 0.35) : 1 - (p - 0.35) / 0.65;
+          rx += (p < 0.35 ? 0.55 : -0.9) * Math.sin(Math.min(1, p / 0.35) * Math.PI * 0.5) * (p < 0.35 ? 1 : ease * 1);
+          ry += 0.55 * sw;
+          pz += -0.08 * sw;
+        }
+      }
+
+      a.pivot.position.set(px, py, pz);
+      a.pivot.rotation.set(rx, ry, rz, 'YXZ');
+      // forearm bend + hand curl
+      a.arm.rotation.x = -0.1 - s.sprint * 0.15 - s.air * 0.05;
+      const curl = isR && this.heldId ? 1.1 : 0.35 + s.sprint * 0.35 + Math.sin(t * 1.1 + side) * 0.04;
+      a.fingers.forEach((f, i) => { f.rotation.x = -curl * (0.8 + (i % 2) * 0.15); });
+      a.thumb.rotation.x = -curl * 0.6;
+    }
+  }
+
+  render(renderer) {
+    renderer.clearDepth();
+    renderer.render(this.scene, this.cam);
+  }
+}
