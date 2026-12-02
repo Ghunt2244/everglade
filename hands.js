@@ -4,6 +4,24 @@ import * as THREE from './three.module.min.js';
 const SKIN = 0xe2b48f, SLEEVE = 0x3f6b4f, CUFF = 0x2b4a38;
 const lerp = (a, b, t) => a + (b - a) * t;
 
+// Damped spring: x follows target with natural frequency w (rad/s) and damping ratio z (<1 gives a little overshoot = weight).
+// Sub-stepped semi-implicit Euler, so the result does not depend on frame rate.
+function spring(o, key, target, w, z, dt) {
+  let x = o[key], v = o[key + 'V'] || 0;
+  const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n;
+  for (let i = 0; i < n; i++) { v += (w * w * (target - x) - 2 * z * w * v) * h; x += v * h; }
+  o[key] = x; o[key + 'V'] = v;
+}
+const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// Swing curve over 0..1: anticipation (wind back), fast strike, overshoot follow-through, settle. Returns {a: pose 0..1 strike amount, wind, over}
+function swingCurve(p) {
+  const wind = ss(0, 0.2, p) * (1 - ss(0.2, 0.3, p));               // pull back, released as the strike begins
+  const strike = ss(0.2, 0.42, p) * (1 - ss(0.58, 1.0, p));          // hits hard, recovers slowly
+  const over = Math.sin(ss(0.42, 0.62, p) * Math.PI) * (1 - ss(0.62, 0.9, p)); // overshoot past the target then back
+  return { wind, strike, over };
+}
+
 function box(w, h, d, color, x, y, z) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
   m.position.set(x, y, z);
@@ -161,74 +179,87 @@ export class Hands {
   }
 
   // st: {speed, grounded, vy, sprint, fly, bobPhase, bobAmp, yaw, pitch}
-  update(dt, st) {
+  update(dtRaw, st) {
+    const dt = Math.max(0, Math.min(dtRaw, 1 / 20));   // clamped, every spring below is frame-rate independent
     this.t += dt;
     const t = this.t, s = this.s;
-    const k = (r) => Math.min(1, r * dt);
-    s.sprint = lerp(s.sprint, st.sprint && st.speed > 3 && st.grounded ? 1 : 0, k(8));
-    s.air = lerp(s.air, st.grounded || st.fly ? 0 : 1, k(14));
-    s.fly = lerp(s.fly, st.fly ? 1 : 0, k(5));
-    s.held = lerp(s.held, this.heldId ? 1 : 0, k(9));
+    // state blends are damped springs (slight overshoot), not linear lerps
+    spring(s, 'sprint', st.sprint && st.speed > 3 && st.grounded ? 1 : 0, 9, 0.8, dt);
+    spring(s, 'air', st.grounded || st.fly ? 0 : 1, 13, 0.75, dt);
+    spring(s, 'fly', st.fly ? 1 : 0, 5, 0.9, dt);
+    spring(s, 'held', this.heldId ? 1 : 0, 10, 0.7, dt);
 
-    // landing dip
-    if (st.grounded && !this.wasGrounded) this.landDip = Math.min(1, -this.lastVy / 14);
+    // landing: impulse into a spring (weight), instead of a decaying lerp
+    if (st.grounded && !this.wasGrounded) { this.landDipV = (this.landDipV || 0) + Math.min(1, -this.lastVy / 14) * 9; }
     this.wasGrounded = st.grounded;
     this.lastVy = st.vy;
-    this.landDip = lerp(this.landDip, 0, k(7));
+    spring(this, 'landDip', 0, 11, 0.45, dt);
 
-    // look lag
+    // look lag (spring) so the arms trail the view and settle with a small overshoot
     let dyaw = st.yaw - this.lastYaw, dpit = st.pitch - this.lastPitch;
     this.lastYaw = st.yaw; this.lastPitch = st.pitch;
     if (dyaw > Math.PI) dyaw -= Math.PI * 2; if (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    this.lookX = lerp(this.lookX, Math.max(-0.12, Math.min(0.12, dyaw * 3)), k(10));
-    this.lookY = lerp(this.lookY, Math.max(-0.12, Math.min(0.12, dpit * 3)), k(10));
+    const rate = dt > 0 ? 1 / dt : 0;   // per-second look speed, so lag does not depend on frame rate
+    spring(this, 'lookX', Math.max(-0.12, Math.min(0.12, dyaw * rate * 0.05)), 14, 0.7, dt);
+    spring(this, 'lookY', Math.max(-0.12, Math.min(0.12, dpit * rate * 0.05)), 14, 0.7, dt);
 
-    // idle rest: when you stand still and are not looking around, the arms (and the item they hold) drop out of view
+    // idle rest: arms and held item drop out of view when standing still and not looking around
     const moving = st.speed > 0.4, looking = Math.abs(dyaw) + Math.abs(dpit) > 0.0015;
     if (moving || looking || this.swingT >= 0 || !st.grounded || st.fly || st.sprint) this.idleT = 0; else this.idleT += dt;
-    s.rest = lerp(s.rest, this.idleT > 2.2 && !this.keepUp ? 1 : 0, k(this.idleT > 2.2 ? 2.2 : 9));
+    spring(s, 'rest', this.idleT > 2.2 && !this.keepUp ? 1 : 0, this.idleT > 2.2 ? 3.2 : 11, 1.0, dt);
+
     const walk = st.bobAmp * (0.55 + 0.45 * Math.min(1, st.speed / 5));
     const ph = st.bobPhase;
     const swingAmp = lerp(1, 1.6, s.sprint);
-    const breathe = Math.sin(t * 1.6) * 0.006;
+    // breathing: slow chest rise, stronger while idle, small while moving
+    const idleK = 1 - Math.min(1, walk * 2);
+    const breathe = Math.sin(t * 1.6) * (0.004 + 0.006 * idleK);
+    const breathR = Math.sin(t * 1.6 + 0.6) * 0.012 * idleK;
 
-    // swing animation 0..1
-    let sw = 0;
+    // swing: anticipation -> strike -> follow-through -> settle. Duration 0.5 s.
+    let sc = { wind: 0, strike: 0, over: 0 };
     if (this.swingT >= 0) {
-      this.swingT += dt / 0.32;
-      if (this.swingT >= 1) this.swingT = -1; else sw = Math.sin(this.swingT * Math.PI);
+      this.swingT += dt / 0.5;
+      if (this.swingT >= 1) this.swingT = -1; else sc = swingCurve(this.swingT);
     }
+
+    // foot-fall hip bob: dips twice per stride (each footfall), sampled from the walk phase
+    const hip = -Math.abs(Math.cos(ph)) * 0.02 * walk + Math.sin(ph * 2 + 0.6) * 0.008 * walk;
+    // torso twist opposite the stride: whole arm rig yaws a little against the stepping leg
+    const twist = Math.sin(ph) * 0.035 * walk * swingAmp;
 
     for (const side of [1, -1]) {
       const a = side === 1 ? this.R : this.L;
       const isR = side === 1;
-      const opp = isR ? 1 : -1;
+      const P = a.pose || (a.pose = {});
       // base: arm pointing forward and slightly inward, rising from the lower corner
-      let rx = 0.34 + s.sprint * 0.08;           // pitch up
-      let ry = side * (0.1 - s.sprint * 0.05);  // yaw inward
+      let rx = 0.34 + s.sprint * 0.08;
+      let ry = side * (0.1 - s.sprint * 0.05);
       let rz = side * 0.05;
-      let px = side * (0.4 - s.sprint * 0.1), py = -0.5 + breathe, pz = -0.1 - s.sprint * 0.02;
+      let px = side * (0.4 - s.sprint * 0.1), py = -0.5 + breathe + hip, pz = -0.1 - s.sprint * 0.02;
 
       // walk swing: forward/back and up/down, opposite arms alternate
       const w = Math.sin(ph + (isR ? 0 : Math.PI)) * walk * swingAmp;
-      rx += w * 0.14;
+      rx += w * 0.14 + breathR;
       pz += w * -0.09 * swingAmp;
       py += Math.abs(Math.cos(ph)) * -0.015 * walk + Math.sin(ph * 2) * 0.01 * walk;
       px += Math.cos(ph + (isR ? 0 : Math.PI)) * 0.012 * walk;
+      ry += twist;   // counter-rotation against the stride
+      rz += -twist * 0.6;
 
-      // airborne: arms lift and flare out; rising lifts more than falling
+      // airborne
       const lift = st.vy > 0 ? 1 : 0.55;
       rx += s.air * (0.16 * lift + 0.04);
       ry += side * s.air * 0.12;
       py += s.air * 0.05 * lift;
       px += side * s.air * 0.07;
 
-      // flying: arms spread forward like gliding
+      // flying
       rx += s.fly * 0.12 + Math.sin(t * 1.3 + side) * 0.03 * s.fly;
       ry += side * s.fly * 0.2;
       rz += side * s.fly * 0.25;
 
-      // landing dip
+      // landing dip (spring, can overshoot upward a little)
       py -= this.landDip * 0.12;
       rx -= this.landDip * 0.3;
 
@@ -236,27 +267,31 @@ export class Hands {
       px -= this.lookX * 0.4; py += this.lookY * 0.25;
       ry += this.lookX * 0.6;
 
-      // right arm: holding an item brings it up toward the centre
-      if (isR) {
-        rx += s.held * 0.12;
-        px -= s.held * 0.06;
-        py += s.held * 0.05;
-        ry += s.held * 0.1;
-        // swing: raise then chop down across the body
-        if (sw > 0) {
-          const p = this.swingT;
-          const ease = p < 0.35 ? (p / 0.35) : 1 - (p - 0.35) / 0.65;
-          rx += (p < 0.35 ? 0.55 : -0.9) * Math.sin(Math.min(1, p / 0.35) * Math.PI * 0.5) * (p < 0.35 ? 1 : ease * 1);
-          ry += 0.55 * sw;
-          pz += -0.08 * sw;
-        }
-      }
+      // right arm holds the item toward the centre
+      if (isR) { rx += s.held * 0.12; px -= s.held * 0.06; py += s.held * 0.05; ry += s.held * 0.1; }
 
+      // rest pose
       py -= s.rest * 0.85; rx -= s.rest * 0.35; px += side * s.rest * 0.12;
-      a.pivot.position.set(px, py, pz);
-      a.pivot.rotation.set(rx, ry, rz, 'YXZ');
-      // forearm bend + hand curl
-      a.arm.rotation.x = -0.1 - s.sprint * 0.15 - s.air * 0.05;
+
+      // smooth the whole base pose through per-axis springs (removes sine snap), keeps a touch of weight
+      const tg = [px, py, pz, rx, ry, rz];
+      if (!P.v) { P.v = tg.slice(); P.vV = 0; }
+      const keys = ['x', 'y', 'z', 'rx', 'ry', 'rz'];
+      for (let q = 0; q < 6; q++) { const key = 'p' + keys[q]; if (P[key] === undefined) P[key] = tg[q]; spring(P, key, tg[q], 24, 0.85, dt); }
+      let ox = P.px, oy = P.py, oz = P.pz, orx = P.prx, ory = P.pry, orz = P.prz;
+
+      // action pose added after smoothing so it keeps its snap
+      if (isR) {
+        orx += 0.2 * sc.wind - 0.36 * sc.strike - 0.08 * sc.over;
+        ory += -0.45 * sc.strike + 0.1 * sc.wind;
+        orz += -0.15 * sc.strike;
+        oz += 0.02 * sc.wind - 0.08 * sc.strike - 0.02 * sc.over;
+        oy += 0.02 * sc.wind + 0.06 * sc.strike;
+      }
+      a.pivot.position.set(ox, oy, oz);
+      a.pivot.rotation.set(orx, ory, orz, 'YXZ');
+      // forearm bend (wrist lags the strike) + hand curl
+      a.arm.rotation.x = -0.1 - s.sprint * 0.15 - s.air * 0.05 - (isR ? 0.35 * sc.strike - 0.25 * sc.wind + 0.18 * sc.over : 0);
       const curl = isR && this.heldId ? 1.45 : 0.35 + s.sprint * 0.35 + Math.sin(t * 1.1 + side) * 0.04;
       a.fingers.forEach((f, i) => { f.rotation.x = -curl * (0.8 + (i % 2) * 0.15); });
       a.thumb.rotation.x = -curl * 0.6;
