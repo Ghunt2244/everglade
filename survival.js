@@ -73,6 +73,7 @@ export class Survival {
     this.craftOpen = false; this.tab = 'Basics';
     this.mods = [];        // add-on systems (build, fauna): { update(dt), primary(item), secondary(item), onKey(code) }
     try { const v = JSON.parse(localStorage.getItem('ev-vitals') || 'null'); if (v) { this.hp = clamp(+v.hp || 100, 1, 100); this.food = clamp(+v.food || 90, 0, 100); } } catch (e) {}
+    try { this.bed = JSON.parse(localStorage.getItem('ev-bed') || 'null'); } catch (e) {}
     this.ui();
     this.dir = new THREE.Vector3();
   }
@@ -133,9 +134,15 @@ export class Survival {
     this.renderCraft();
   }
   openCraft() { this.craftOpen = true; this.panel.classList.add('open'); this.renderCraft(); }
-  closeCraft() { this.craftOpen = false; this.panel.classList.remove('open'); }
+  closeCraft() { this.closedAt = performance.now(); this.craftOpen = false; this.panel.classList.remove('open'); }
 
-  get uiOpen() { return this.craftOpen || this.dead; }
+  get uiOpen() { return this.craftOpen || this.dead || !!this.modal; }
+  openModal(kind) { this.modal = kind; this.ctx.setModal(true); }
+  closeModal() {
+    if (this.modal === 'chest') this.builder && this.builder.closeChest();
+    this.closedAt = performance.now(); this.modal = null; this.ctx.setModal(false);
+  }
+  setBed(b) { this.bed = b; try { localStorage.setItem('ev-bed', JSON.stringify(b)); } catch (e) {} }
 
   // ---------- vitals ----------
   damage(n, why) {
@@ -155,7 +162,7 @@ export class Survival {
   respawn() {
     this.dead = false; this.hp = 60; this.food = Math.max(this.food, 50); this.stam = 100;
     this.deadEl.classList.remove('open');
-    const sp = this.ctx.getRespawn();
+    const sp = this.bed ? { x: this.bed.x, z: this.bed.z, dy: this.bed.y - this.world.height(this.bed.x, this.bed.z) + 0.3 } : this.ctx.getRespawn();
     this.camera.position.set(sp.x, this.world.height(sp.x, sp.z) + 1.7 + (sp.dy || 0), sp.z);
     this.controls.vel.set(0, 0, 0);
     this.controls.enabled = true; this.controls.requestLock();
@@ -267,6 +274,7 @@ export class Survival {
   onKey(code) {
     if (this.dead) return;
     if (code === 'KeyC') return this.ctx.toggleCraft();
+    if (this.modal) { if (code === 'Escape') this.closeModal(); return; }
     for (const m of this.mods) if (m.onKey && m.onKey(code)) return;
   }
 
@@ -287,7 +295,7 @@ export class Survival {
       }
       // swimming / deep water drains stamina, slows
       const ground = this.world.height(this.camera.position.x, this.camera.position.z);
-      c.speedMul = ground < SEA - 0.4 ? 0.6 : 1;
+      c.speedMul = (ground < SEA - 0.4 ? 0.6 : 1) * (this.builder && this.builder.onRoad ? 1.22 : 1);
     }
     this.hurtT = Math.max(0, this.hurtT - dt * 1.6);
     this.hurtEl.style.opacity = String(Math.min(1, this.hurtT + (this.hp < 25 && !this.dead ? 0.35 + Math.sin(this.t * 5) * 0.15 : 0)));

@@ -10,6 +10,7 @@ import { Controls } from './controls.js';
 import { Hands } from './hands.js';
 import { Inventory, ITEMS } from './inventory.js';
 import { Survival } from './survival.js';
+import { Builder } from './build.js';
 
 const params = new URLSearchParams(location.search);
 let savedQ = null;
@@ -74,7 +75,12 @@ const surv = new Survival({
   toggleCraft: () => toggleCraft(),
   getRespawn: () => (homes[0] ? { x: homes[0].x, z: homes[0].z, dy: 1 } : { x: spawn.x, z: spawn.z }),
   refreshTerrain: () => { streamer.lastCx = 1e9; },
+  setModal: (open) => { if (open) { controls.enabled = false; controls.keys.clear(); try { document.exitPointerLock?.(); } catch (e) {} } else { controls.enabled = true; controls.requestLock(); } },
 });
+const builder = new Builder({ scene, world, camera, inv, surv, toast: (m) => toast(m) });
+surv.builder = builder; surv.mods.push(builder);
+controls.groundFn = (x, z, y) => builder.groundFn(x, z, y);
+controls.collide = (p, y) => builder.collide(p, y);
 
 streamer.onChunkReady = (cx, cz, lod) => {
   if (lod > 1) return;
@@ -380,6 +386,7 @@ function toggleCraft() {
   }
 }
 controls.onKey = (code) => {
+  if (surv.modal) { if (code === 'Escape') surv.closeModal(); return; }
   if (surv.craftOpen) { if (code === 'Escape' || code === 'KeyC') toggleCraft(); return; }
   if (started) surv.onKey(code);
   if (started && (code === 'KeyI' || code === 'KeyE')) { toggleInv(); return; }
@@ -399,6 +406,7 @@ controls.onKey = (code) => {
 };
 function toggleInv() {
   if (!started) return;
+  surv.closedAt = performance.now();
   if (inv.open) { inv.close(); controls.enabled = true; controls.requestLock(); }
   else { inv.openPanel(); controls.enabled = false; controls.keys.clear(); try { document.exitPointerLock?.(); } catch (e) {} }
 }
@@ -415,7 +423,7 @@ document.addEventListener('mouseup', (e) => { if (e.button === 0) mouseHeld = fa
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
-  if (e.code === 'Escape' && !controls.locked) openPause();
+  if (e.code === 'Escape' && !controls.locked && !inv.open && !surv.uiOpen && performance.now() - (surv.closedAt || 0) > 400) openPause();
 });
 
 // touch detection
@@ -480,6 +488,7 @@ function tick() {
 window.THREE = THREE;
 window.EVINV = inv;
 window.EVSURV = surv;
+window.EVBUILD = builder;
 window.EVHANDS = hands;
 window.__world = { grass, trees, scene, renderer, camera };
 window.EV = {

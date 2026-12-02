@@ -108,6 +108,7 @@ export class Hands {
     if (id && HELD[id]) {
       this.heldMesh = HELD[id]();
       this.heldMesh.position.add(new THREE.Vector3(0, 0.03, -0.08));
+      if (['foundation', 'wall', 'doorway', 'roof', 'road', 'shelter', 'bed', 'chest', 'campfire'].includes(id)) this.heldMesh.scale.setScalar(0.62);
       this.R.hand.add(this.heldMesh);
     }
   }
