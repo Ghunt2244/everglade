@@ -144,7 +144,7 @@ export class Tech {
     const orig = S.craft.bind(S);
     S.craft = (r) => {
       if (r.bench && !this.near('workbench', 6)) { S.toast('NEEDS A WORKBENCH NEARBY'); sfx('hit'); return; }
-      orig(r); if (S.stats) S.stats.crafted = (S.stats.crafted || 0) + 1;
+      orig(r);
     };
     const tgt = document.getElementById('target'); this.tgt = tgt;
     window.EVTECH = this;
@@ -240,7 +240,7 @@ export class Tech {
     const S = this.surv;
     if (this.cast) {
       const c = this.cast;
-      if (c.bite) { S.addLoot('fish', 1); S.stats && S.stats.picks++; S.toast('CAUGHT A FISH!'); sfx('pick'); }
+      if (c.bite) { S.addLoot('fish', 1); if (S.stats) { S.stats.picks++; S.stats.fished = (S.stats.fished || 0) + 1; } S.toast('CAUGHT A FISH!'); sfx('pick'); }
       else S.toast('REELED IN - TOO EARLY');
       this.cast = null; this.bob.visible = false; this.line.visible = false; S.hands.swing(); return;
     }
