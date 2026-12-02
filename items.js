@@ -10,12 +10,12 @@ export const ITEMS = {
   feather: { name: 'Feather', color: '#f4f4f4', max: 32, kind: 'res' },
   crystal: { name: 'Crystal', color: '#6fd6ff', max: 16, kind: 'res' },
   // food
-  fish:    { name: 'Raw Fish', color: '#7aa5b8', max: 16, kind: 'food', food: 8, hp: -3, cook: 'cookedfish' },
-  cookedfish: { name: 'Cooked Fish', color: '#c88a4a', max: 16, kind: 'food', food: 30, hp: 6 },
+  fish:    { name: 'Raw Fish', color: '#7aa5b8', max: 16, kind: 'food', food: 8, hp: 2, cook: 'cookedfish' },
+  cookedfish: { name: 'Cooked Fish', color: '#c88a4a', max: 16, kind: 'food', food: 30, hp: 12 },
   berries: { name: 'Berries', color: '#c2305a', max: 32, kind: 'food', food: 9, hp: 0 },
   flower:  { name: 'Flower',  color: '#f2b134', max: 32, kind: 'res' },
-  meat:    { name: 'Raw Meat', color: '#c8505a', max: 16, kind: 'food', food: 10, hp: -4, cook: 'cooked' },
-  cooked:  { name: 'Cooked Meat', color: '#8c4a2a', max: 16, kind: 'food', food: 38, hp: 8 },
+  meat:    { name: 'Raw Meat', color: '#c8505a', max: 16, kind: 'food', food: 10, hp: 2, cook: 'cooked' },
+  cooked:  { name: 'Cooked Meat', color: '#8c4a2a', max: 16, kind: 'food', food: 38, hp: 15 },
   // tools / weapons
   axe:     { name: 'Stone Axe', color: '#9aa0a6', max: 1, kind: 'tool', dmg: 9, reach: 3.3, chop: 1 },
   spear:   { name: 'Spear',     color: '#b08a58', max: 1, kind: 'weapon', dmg: 17, reach: 3.9 },
