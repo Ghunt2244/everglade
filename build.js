@@ -28,6 +28,17 @@ function plankTexture(base, line, seed) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
+function brickTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#6f6f69'; g.fillRect(0, 0, 128, 128);
+  let sd = 7; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 2; k++) {
+    const x = k * 64 + (r % 2) * 32 - 32, y = r * 32;
+    const v = 120 + rnd() * 50; g.fillStyle = `rgb(${v},${v},${v - 4})`; g.fillRect(x + 2, y + 2, 60, 28);
+    g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(x + 2, y + 22, 60, 8);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
 let M = null;
 function mats() {
   if (M) return M;
@@ -44,6 +55,11 @@ function mats() {
     metal: new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.5, metalness: 0.6 }),
     cloth: new THREE.MeshStandardMaterial({ color: 0xb9535c, roughness: 1 }),
     pillow: new THREE.MeshStandardMaterial({ color: 0xeee8dc, roughness: 1 }),
+    brick: new THREE.MeshStandardMaterial({ map: brickTexture(), roughness: 1 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0xa8dcef, roughness: 0.1, transparent: true, opacity: 0.32, metalness: 0.1 }),
+    soil: new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 1 }),
+    leaf: new THREE.MeshStandardMaterial({ color: 0x4f9a43, roughness: 1, flatShading: true }),
+    lamp: new THREE.MeshBasicMaterial({ color: 0xffd27a }),
     road: new THREE.MeshStandardMaterial({ color: 0xa79f8c, roughness: 1, flatShading: true, vertexColors: true }),
   };
   return M;
@@ -65,6 +81,7 @@ function boxMesh(w, h, d, mat, x, y, z, repeat = 2) {
 }
 
 // ---------- piece factories: return { group, boxes:[{x0,x1,y0,y1,z0,z1}], floor? } ----------
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const bx = (cx, cy, cz, w, h, d) => ({ x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2, z0: cz - d / 2, z1: cz + d / 2 });
 const rotBox = (b, cx, cz, r) => { // rotate AABB around (cx,cz) by r*90deg
   let { x0, x1, z0, z1 } = b;
@@ -88,7 +105,8 @@ function build(type, rec, world) {
     g.add(boxMesh(0.22, 0.14, G - 0.3, m.dark, cx + G / 2 - 0.05, top - 0.07, cz));
     boxes.push({ x0: cx - G / 2, x1: cx + G / 2, z0: cz - G / 2, z1: cz + G / 2, y0: bot, y1: top });
     out.floor = { x0: cx - G / 2, x1: cx + G / 2, z0: cz - G / 2, z1: cz + G / 2, top };
-  } else if (type === 'wall' || type === 'doorway') {
+  } else if (type === 'wall' || type === 'doorway' || type === 'window') {
+    const FM = rec.m === 's' ? m.brick : m.plank;
     const along = rec.s === 0; // along X when s==0
     const top = rec.y + WALL_H, bot = rec.y - rec.h, hh = top - bot, cy = (top + bot) / 2;
     const place = (w, h, d, mat, ox, oy, oz) => { // helper in local (length, y, thickness) coords
@@ -97,13 +115,27 @@ function build(type, rec, world) {
     };
     const lbox = (w, y0, y1, ox) => { const b = along ? bx(cx + ox, (y0 + y1) / 2, cz, w, y1 - y0, WALL_T) : bx(cx, (y0 + y1) / 2, cz + ox, WALL_T, y1 - y0, w); boxes.push(b); return b; };
     if (type === 'wall') {
-      place(G, hh, WALL_T, m.plank, 0, cy, 0);
+      place(G, hh, WALL_T, FM, 0, cy, 0);
       lbox(G, bot, top, 0);
+    } else if (type === 'window') {
+      const gap = 1.3, side = (G - gap) / 2, y0 = rec.y + 0.95, y1 = rec.y + 2.0;
+      place(side, hh, WALL_T, FM, -(gap / 2 + side / 2), cy, 0);
+      place(side, hh, WALL_T, FM, gap / 2 + side / 2, cy, 0);
+      place(gap, y0 - bot, WALL_T, FM, 0, (y0 + bot) / 2, 0);
+      place(gap, top - y1, WALL_T, FM, 0, (top + y1) / 2, 0);
+      lbox(side, bot, top, -(gap / 2 + side / 2)); lbox(side, bot, top, gap / 2 + side / 2); lbox(gap, bot, y0, 0); lbox(gap, y1, top, 0);
+      lbox(gap, y0, y1, 0);
+      // glass, frame and muntins
+      place(gap, y1 - y0, 0.04, m.glass, 0, (y0 + y1) / 2, 0);
+      place(gap + 0.14, 0.09, WALL_T + 0.12, m.dark, 0, y0 + 0.02, 0); place(gap + 0.14, 0.09, WALL_T + 0.12, m.dark, 0, y1 - 0.02, 0);
+      place(0.09, y1 - y0, WALL_T + 0.12, m.dark, -gap / 2 - 0.02, (y0 + y1) / 2, 0); place(0.09, y1 - y0, WALL_T + 0.12, m.dark, gap / 2 + 0.02, (y0 + y1) / 2, 0);
+      place(0.05, y1 - y0, 0.07, m.dark, 0, (y0 + y1) / 2, 0); place(gap, 0.05, 0.07, m.dark, 0, (y0 + y1) / 2, 0);
+      place(gap + 0.3, 0.07, 0.3, m.dark, 0, y0 - 0.02, along ? 0.1 : -0.1);
     } else {
       const gap = 1.35, side = (G - gap) / 2, doorH = 2.15;
-      place(side, hh, WALL_T, m.plank, -(gap / 2 + side / 2), cy, 0);
-      place(side, hh, WALL_T, m.plank, gap / 2 + side / 2, cy, 0);
-      place(gap, top - (rec.y + doorH), WALL_T, m.plank, 0, (top + rec.y + doorH) / 2, 0);
+      place(side, hh, WALL_T, FM, -(gap / 2 + side / 2), cy, 0);
+      place(side, hh, WALL_T, FM, gap / 2 + side / 2, cy, 0);
+      place(gap, top - (rec.y + doorH), WALL_T, FM, 0, (top + rec.y + doorH) / 2, 0);
       lbox(side, bot, top, -(gap / 2 + side / 2)); lbox(side, bot, top, gap / 2 + side / 2);
       lbox(gap, rec.y + doorH, top, 0);
       // door panel on a hinge
@@ -130,7 +162,7 @@ function build(type, rec, world) {
     g.add(boxMesh(G + 0.3, 0.2, G + 0.3, m.roof, cx, y + 0.1, cz));
     for (let i = -1; i <= 1; i++) g.add(boxMesh(0.16, 0.18, G, m.dark, cx + i * G * 0.36, y - 0.09, cz));
     boxes.push({ x0: cx - G / 2 - 0.15, x1: cx + G / 2 + 0.15, z0: cz - G / 2 - 0.15, z1: cz + G / 2 + 0.15, y0: y - 0.05, y1: y + 0.2 });
-    out.floor = null;
+    out.floor = { x0: cx - G / 2 - 0.15, x1: cx + G / 2 + 0.15, z0: cz - G / 2 - 0.15, z1: cz + G / 2 + 0.15, top: y + 0.2 };
   } else if (type === 'road') {
     const N = 6, x0 = rec.gx * G, z0 = rec.gz * G;
     const pos = [], col = [], idx = [];
@@ -154,6 +186,60 @@ function build(type, rec, world) {
       const z = side === 0 ? z0 + 0.1 : side === 1 ? z0 + t : side === 2 ? z0 + G - 0.1 : z0 + t;
       const c = new THREE.Mesh(cg, m.stone); c.position.set(x, world.height(x, z) + 0.1, z); c.scale.set(1, 0.5, 1); c.rotation.y = k; c.receiveShadow = true; g.add(c);
     }
+  } else if (type === 'fence') {
+    const along = rec.s === 0, H = 1.15;
+    const P = (w, h, d, mat, ox, oy) => { const mm = boxMesh(along ? w : d, h, along ? d : w, mat, cx + (along ? ox : 0), rec.y + oy, cz + (along ? 0 : ox)); g.add(mm); };
+    for (const ox of [-G / 2 + 0.1, -G / 4, 0, G / 4, G / 2 - 0.1]) P(0.14, H, 0.14, m.dark, ox, H / 2);
+    P(G, 0.1, 0.07, m.plank, 0, H * 0.82); P(G, 0.1, 0.07, m.plank, 0, H * 0.45); P(G, 0.1, 0.07, m.plank, 0, H * 0.14);
+    boxes.push(along ? bx(cx, rec.y + H / 2, cz, G, H, 0.16) : bx(cx, rec.y + H / 2, cz, 0.16, H, G));
+  } else if (type === 'stairs' || type === 'ramp') {
+    const r = rec.r || 0, N = type === 'stairs' ? 8 : 7, RISE = type === 'stairs' ? 3.0 : 1.4;
+    const grp = new THREE.Group(); grp.position.set(cx, rec.y, cz); grp.rotation.y = -r * Math.PI / 2;
+    // local: climbs toward -z (r=0 faces north), run G
+    if (type === 'stairs') {
+      for (let i = 0; i < N; i++) {
+        const top = RISE * (i + 1) / N, run = G / N;
+        grp.add(boxMesh(G - 0.5, top, run, m.plank, 0, top / 2, G / 2 - run * (i + 0.5), 1.5));
+      }
+      for (const sx of [-1, 1]) {
+        const st = boxMesh(0.18, 0.22, Math.hypot(G, RISE), m.dark, sx * (G / 2 - 0.15), RISE / 2, 0); st.rotation.x = Math.atan2(RISE, G); grp.add(st);
+        grp.add(boxMesh(0.14, 1.0, 0.14, m.dark, sx * (G / 2 - 0.15), 0.5, G / 2 - 0.1)); grp.add(boxMesh(0.14, 1.0, 0.14, m.dark, sx * (G / 2 - 0.15), RISE + 0.5, -G / 2 + 0.1));
+      }
+    } else {
+      const len = Math.hypot(G, RISE);
+      const sl = boxMesh(G - 0.3, 0.2, len, m.plank, 0, RISE / 2 - 0.1, 0, 1.5); sl.rotation.x = Math.atan2(RISE, G); grp.add(sl);
+      for (const sx of [-1, 1]) { const sd = boxMesh(0.16, 0.3, len, m.dark, sx * (G / 2 - 0.1), RISE / 2 - 0.1, 0); sd.rotation.x = Math.atan2(RISE, G); grp.add(sd); }
+      for (let i = 1; i < 6; i++) { const t = i / 6; const rb = boxMesh(G - 0.35, 0.05, 0.1, m.dark, 0, RISE * t + 0.01, G / 2 - G * t); rb.rotation.x = Math.atan2(RISE, G); grp.add(rb); }
+    }
+    g.add(grp);
+    // height function in world coords: top surface of the climb, or null outside the footprint
+    out.hf = (x, z) => {
+      let lx = x - cx, lz = z - cz;
+      for (let i = 0; i < r; i++) { const nx = lz, nz = -lx; lx = nx; lz = nz; } // rotate world->local (inverse of -r*90deg)
+      if (Math.abs(lx) > G / 2 - 0.25 || Math.abs(lz) > G / 2) return null;
+      const t = clamp01((G / 2 - lz) / G);
+      return rec.y + (type === 'stairs' ? RISE * Math.min(N, Math.ceil(t * N - 1e-6)) / N : RISE * t);
+    };
+  } else if (type === 'planter') {
+    const grp = new THREE.Group(); grp.position.set(cx, rec.y, cz); grp.rotation.y = -(rec.r || 0) * Math.PI / 2;
+    grp.add(boxMesh(1.6, 0.4, 0.8, m.dark, 0, 0.2, 0)); grp.add(boxMesh(1.44, 0.06, 0.64, m.soil, 0, 0.4, 0));
+    const sp = new THREE.Group(); sp.position.y = 0.43; grp.add(sp);
+    for (let i = 0; i < 5; i++) {
+      const pl = new THREE.Group(); pl.position.set(-0.6 + i * 0.3, 0, (i % 2 ? 0.14 : -0.14));
+      pl.add(boxMesh(0.04, 0.3, 0.04, m.leaf, 0, 0.15, 0));
+      for (const [a, b] of [[0.09, 0.2], [-0.09, 0.24]]) { const lf = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), m.leaf); lf.scale.set(1, 0.5, 0.6); lf.position.set(a, b, 0); pl.add(lf); }
+      const bb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), new THREE.MeshStandardMaterial({ color: 0xc2305a, roughness: 0.8 })); bb.position.set(0.03, 0.12, 0.05); bb.userData.berry = 1; pl.add(bb);
+      sp.add(pl);
+    }
+    g.add(grp); out.sprouts = sp;
+    boxes.push(rotBox(bx(cx, rec.y + 0.22, cz, 1.6, 0.44, 0.8), cx, cz, rec.r || 0));
+  } else if (type === 'lantern') {
+    g.add(boxMesh(0.12, 1.3, 0.12, m.dark, cx, rec.y + 0.65, cz)); g.add(boxMesh(0.5, 0.06, 0.06, m.dark, cx + 0.18, rec.y + 1.26, cz));
+    const lg = new THREE.Group(); lg.position.set(cx + 0.4, rec.y + 1.08, cz);
+    lg.add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.22), m.lamp)); lg.add(boxMesh(0.28, 0.05, 0.28, m.metal, 0, 0.16, 0)); lg.add(boxMesh(0.28, 0.05, 0.28, m.metal, 0, -0.16, 0));
+    for (const [x, z] of [[-0.11, -0.11], [0.11, -0.11], [-0.11, 0.11], [0.11, 0.11]]) lg.add(boxMesh(0.03, 0.3, 0.03, m.metal, x, 0, z));
+    g.add(lg);
+    boxes.push(bx(cx, rec.y + 0.65, cz, 0.3, 1.3, 0.3));
   } else if (type === 'campfire') {
     for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283; const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.17, 0), m.stone); s.position.set(cx + Math.cos(a) * 0.62, rec.y + 0.1, cz + Math.sin(a) * 0.62); s.scale.set(1, 0.7, 1); s.rotation.y = i; s.castShadow = true; g.add(s); }
     for (let i = 0; i < 4; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.9, 6), m.log); l.position.set(cx, rec.y + 0.16 + (i % 2) * 0.1, cz); l.rotation.set(Math.PI / 2 - 0.15, i * 0.8, 0, 'YXZ'); l.rotation.z = Math.PI / 2; l.rotation.y = i * 0.8; g.add(l); }
@@ -211,6 +297,7 @@ export class Builder {
     this.rot = 0; this.t = 0;
     this.lights = [0, 1].map(() => { const l = new THREE.PointLight(0xff9a4a, 0, 24, 1.6); l.castShadow = false; this.scene.add(l); return l; });
     this.target = null;
+    this.llights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc266, 0, 18, 1.7); l.castShadow = false; this.scene.add(l); return l; });
     this.speedBoost = 1;
     this.chestOpen = null;
     this.load();
@@ -232,7 +319,9 @@ export class Builder {
   }
 
   keyOf(type, rec) {
-    if (type === 'wall' || type === 'doorway') return `e|${rec.gx}|${rec.gz}|${rec.s}`;
+    if (type === 'wall' || type === 'doorway' || type === 'window') return `e|${rec.gx}|${rec.gz}|${rec.s}`;
+    if (type === 'fence') return `f|${rec.gx}|${rec.gz}|${rec.s}`;
+    if (type === 'stairs' || type === 'ramp') return `s|${rec.gx}|${rec.gz}`;
     if (type === 'foundation' || type === 'roof' || type === 'road') return `${type}|${rec.gx}|${rec.gz}`;
     return null;
   }
@@ -242,7 +331,7 @@ export class Builder {
     const k = this.keyOf(type, rec);
     if (k && this.byKey.has(k)) return null;
     const b = build(type, rec, this.world);
-    const p = { type, rec, mesh: b.group, boxes: b.boxes, floor: b.floor, dyn: b.dyn, doorBox: b.doorBox, flame: b.flame, key: k };
+    const p = { type, rec, mesh: b.group, boxes: b.boxes, floor: b.floor, dyn: b.dyn, doorBox: b.doorBox, flame: b.flame, key: k, hf: b.hf, sprouts: b.sprouts };
     this.group.add(b.group);
     this.pieces.push(p);
     if (k) this.byKey.set(k, p);
@@ -277,6 +366,7 @@ export class Builder {
     let h = this.world.height(x, z);
     const l = this.cells.get(Math.floor(x / G) + ',' + Math.floor(z / G));
     if (l) for (const p of l) {
+      if (p.hf) { const v = p.hf(x, z); if (v !== null && v <= feetY + STEP && v > h) h = v; }
       const f = p.floor;
       if (f && x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && f.top <= feetY + STEP && f.top > h) h = f.top;
     }
@@ -346,7 +436,17 @@ export class Builder {
       const h = Math.max(0.7, y - mn + 0.45);
       return { type, key: `foundation|${gx}|${gz}`, rec: { gx, gz, x: (gx + 0.5) * G, z: (gz + 0.5) * G, y, h } };
     }
-    if (type === 'wall' || type === 'doorway') {
+    if (type === 'stairs' || type === 'ramp') {
+      const y = this.levelOfCell(gx, gz);
+      if (y < SEA + 0.2) return { err: 'TOO WET' };
+      return { type, key: `s|${gx}|${gz}`, rec: { gx, gz, x: (gx + 0.5) * G, z: (gz + 0.5) * G, y, r: this.rot & 3 } };
+    }
+    if (type === 'wall' || type === 'doorway' || type === 'window' || type === 'fence') {
+      const swap = (type === 'doorway' || type === 'window' || ITEMS[item].mat) ? this.rayPiece(7) : null;
+      if (swap && (swap.type === 'wall' || swap.type === 'doorway' || swap.type === 'window')) {
+        const rc = { ...swap.rec }; delete rc.o; if (ITEMS[item].mat) rc.m = ITEMS[item].mat; else if (swap.rec.m) rc.m = swap.rec.m;
+        return { type, key: swap.key, rec: rc, replace: swap };
+      }
       const fx = a.x / G - gx, fz = a.z / G - gz;
       const ds = [fz, 1 - fz, fx, 1 - fx], m = Math.min(...ds), side = ds.indexOf(m);
       const s = side < 2 ? 0 : 1;
@@ -359,7 +459,8 @@ export class Builder {
       for (let i = 0; i <= 4; i++) { const x = s === 0 ? egx * G + i : cx, z = s === 0 ? cz : egz * G + i; const hh = W.height(x, z); mn = Math.min(mn, hh); mx = Math.max(mx, hh); }
       if (A || B) { y = Math.max(A ? A.rec.y : -1e9, B ? B.rec.y : -1e9); h = 0.35; }
       else { if (mx < SEA + 0.2) return { err: 'TOO WET' }; y = mx; h = y - mn + 0.4; }
-      return { type, key: `e|${egx}|${egz}|${s}`, rec: { gx: egx, gz: egz, s, x: cx, z: cz, y, h } };
+      const rc = { gx: egx, gz: egz, s, x: cx, z: cz, y, h }; if (ITEMS[item].mat) rc.m = ITEMS[item].mat;
+      return { type, key: `${type === 'fence' ? 'f' : 'e'}|${egx}|${egz}|${s}`, rec: rc };
     }
     if (type === 'roof') {
       let y = this.levelOfCell(gx, gz);
@@ -383,8 +484,11 @@ export class Builder {
     if (!h || h.def.kind !== 'place') return false;
     if (!this.ghostRec || !this.ghostOK) { this.toast(this.ghostErr || 'CANNOT PLACE HERE'); return true; }
     if (!this.inv.remove(h.id, 1)) return true;
+    let old = null;
+    if (this.ghostRec.replace) { old = this.ghostRec.replace; this.remove(old); }
     const p = this.add(this.ghostRec.type, this.ghostRec.rec);
-    if (!p) { this.inv.add(h.id, 1); return true; }
+    if (!p) { if (old) this.add(old.type, old.rec); this.inv.add(h.id, 1); return true; }
+    if (old) this.toast(this.ghostRec.type === 'doorway' ? 'DOOR PLACED - OPENING CUT' : this.ghostRec.type === 'window' ? 'WINDOW PLACED - OPENING CUT' : 'WALL UPGRADED');
     this.surv.hands.swing(); sfx('place'); this.surv.cool = 0.25;
     this.ghostKey = '';
     return true;
@@ -414,6 +518,18 @@ export class Builder {
   }
   secondary(h) {
     const p = this.rayPiece(5);
+    if (p && p.type === 'planter') {
+      const now = Date.now(), pl = p.rec.pl;
+      if (!pl) {
+        if (h && h.id === 'berries') { this.inv.remove('berries', 1); p.rec.pl = now; this.save(); sfx('place'); this.surv.hands.swing(); this.toast('PLANTED - READY IN ~3 MIN'); }
+        else this.toast('HOLD BERRIES AND RIGHT-CLICK TO PLANT');
+        return true;
+      }
+      if (now - pl < 180000) { this.toast(`GROWING - ${Math.ceil((180000 - (now - pl)) / 1000)}S LEFT`); return true; }
+      const n = 4 + Math.floor(Math.random() * 3); this.surv.addLoot('berries', n); delete p.rec.pl; this.save(); sfx('pick'); this.surv.hands.swing(); this.toast(`HARVESTED +${n} BERRIES`);
+      if (this.surv.stats) this.surv.stats.picks++;
+      return true;
+    }
     if (p && p.type === 'doorway') { p.rec.o = p.rec.o ? 0 : 1; p.mesh.userData.animTo = p.rec.o ? 1 : 0; this.save(); sfx('place'); return true; }
     if (p && p.type === 'bed') { this.useBed(p); return true; }
     if (p && p.type === 'chest') { this.openChest(p); return true; }
@@ -434,7 +550,7 @@ export class Builder {
     if (code === 'KeyX') {
       const p = this.rayPiece(6);
       if (p) {
-        const id = Object.keys(ITEMS).find((k) => ITEMS[k].piece === p.type);
+        const id = Object.keys(ITEMS).find((k) => ITEMS[k].piece === p.type && (p.type !== 'wall' || (ITEMS[k].mat || '') === (p.rec.m || '')));
         if (p.type === 'chest' && p.rec.items) for (const it of p.rec.items) if (it) this.inv.add(it.id, it.n);
         this.remove(p);
         if (id) this.inv.add(id, 1);
@@ -505,12 +621,12 @@ export class Builder {
       if (a.hit) { r = this.compute(h.id, a); if (r.err) { this.ghostErr = r.err; r = null; } }
       else this.ghostErr = 'TOO FAR';
       if (r) {
-        const sig = JSON.stringify([r.type, r.rec.gx, r.rec.gz, r.rec.s, r.rec.y.toFixed(2), r.rec.h && r.rec.h.toFixed(2), r.rec.r, r.rec.x.toFixed(1), r.rec.z.toFixed(1)]);
+        const sig = JSON.stringify([r.type, r.rec.gx, r.rec.gz, r.rec.s, r.rec.y.toFixed(2), r.rec.h && r.rec.h.toFixed(2), r.rec.r, r.rec.m, !!r.replace, r.rec.x.toFixed(1), r.rec.z.toFixed(1)]);
         this.ghostRec = r;
-        let ok = !(r.key && this.byKey.has(r.key));
+        let ok = r.replace ? (r.replace.type !== r.type || (r.replace.rec.m || '') !== (r.rec.m || '')) : !(r.key && this.byKey.has(r.key));
         if (!ok) this.ghostErr = 'ALREADY BUILT';
         if (ok && Math.hypot(r.rec.x - o.x, r.rec.z - o.z) > 14) { ok = false; this.ghostErr = 'TOO FAR'; }
-        if (ok && ['wall', 'doorway', 'campfire', 'shelter', 'chest', 'bed'].includes(r.type)) {
+        if (ok && ['wall', 'doorway', 'window', 'fence', 'planter', 'lantern', 'campfire', 'shelter', 'chest', 'bed'].includes(r.type)) {
           const tmp = build(r.type, { ...r.rec }, this.world);
           const feet = o.y - 1.7;
           for (const b of tmp.boxes) { if (feet + STEP >= b.y1 || feet + 1.75 <= b.y0) continue; if (o.x > b.x0 - 0.5 && o.x < b.x1 + 0.5 && o.z > b.z0 - 0.5 && o.z < b.z1 + 0.5) { ok = false; this.ghostErr = 'YOU ARE IN THE WAY'; } }
@@ -535,7 +651,7 @@ export class Builder {
       if (this.ghost) { this.scene.remove(this.ghost); this.ghost.traverse((x) => { if (x.isMesh && x.geometry) x.geometry.dispose(); }); this.ghost = null; this.ghostKey = ''; }
       if (!this.surv.uiOpen) {
         const p = this.rayPiece(5);
-        const names = { doorway: 'DOORWAY - RIGHT-CLICK DOOR - X PICK UP', bed: 'BED - RIGHT-CLICK SET SPAWN / SLEEP', chest: 'CHEST - RIGHT-CLICK OPEN', campfire: 'CAMPFIRE - COOK MEAT NEARBY', wall: 'WALL - X PICK UP', foundation: 'FOUNDATION - X PICK UP', roof: 'ROOF - X PICK UP', shelter: 'LEAN-TO - X PICK UP' };
+        const names = { window: 'WINDOW - X PICK UP', fence: 'FENCE - X PICK UP', stairs: 'STAIRS - X PICK UP', ramp: 'RAMP - X PICK UP', planter: 'PLANTER - HOLD BERRIES, RIGHT-CLICK TO PLANT', lantern: 'LANTERN - X PICK UP', doorway: 'DOORWAY - RIGHT-CLICK DOOR - X PICK UP', bed: 'BED - RIGHT-CLICK SET SPAWN / SLEEP', chest: 'CHEST - RIGHT-CLICK OPEN', campfire: 'CAMPFIRE - COOK MEAT NEARBY', wall: 'WALL - X PICK UP', foundation: 'FOUNDATION - X PICK UP', roof: 'ROOF - X PICK UP', shelter: 'LEAN-TO - X PICK UP' };
         this.surv.targetEl.textContent = this.surv.creatureLabel || (p ? names[p.type] || '' : '');
       }
     }
@@ -563,6 +679,18 @@ export class Builder {
       const f = fires[i];
       if (f && f[0] < 90 * 90) { l.position.set(f[1].rec.x, f[1].rec.y + 1.1, f[1].rec.z); l.intensity = (28 + Math.sin(this.t * 13 + i) * 5 + Math.sin(this.t * 7.3) * 4) * 1.0; } else l.intensity = 0;
     });
+    // lanterns: light pool on the nearest three
+    const lans = [];
+    for (const p of this.pieces) {
+      if (p.type === 'lantern') { const dx = p.rec.x - o.x, dz = p.rec.z - o.z; lans.push([dx * dx + dz * dz, p]); }
+      else if (p.type === 'planter' && p.sprouts) {
+        const gr = p.rec.pl ? Math.min(1, (Date.now() - p.rec.pl) / 180000) : 0;
+        p.sprouts.visible = !!p.rec.pl; p.sprouts.scale.setScalar(0.25 + gr * 0.75);
+        p.sprouts.traverse((x) => { if (x.userData.berry) x.visible = gr >= 1; });
+      }
+    }
+    lans.sort((a, b) => a[0] - b[0]);
+    this.llights.forEach((l, i) => { const f = lans[i]; if (f && f[0] < 70 * 70) { l.position.set(f[1].rec.x + 0.4, f[1].rec.y + 1.1, f[1].rec.z); l.intensity = 14 + Math.sin(this.t * 9 + i) * 1.5; } else l.intensity = 0; });
     // road speed boost
     const l = this.cells.get(Math.floor(o.x / G) + ',' + Math.floor(o.z / G));
     this.onRoad = !!(l && l.some((p) => p.type === 'road'));

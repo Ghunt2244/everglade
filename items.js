@@ -101,3 +101,32 @@ export function iconURL(id) {
   cache[id] = c.toDataURL();
   return cache[id];
 }
+
+// ---- Everglade 2.0 batch D: building additions ----
+Object.assign(ITEMS, {
+  window:    { name: 'Window',      color: '#b98c55', max: 16, kind: 'place', piece: 'window' },
+  stonewall: { name: 'Stone Wall',  color: '#8f8f88', max: 32, kind: 'place', piece: 'wall', mat: 's' },
+  stairs:    { name: 'Stairs',      color: '#b98c55', max: 8,  kind: 'place', piece: 'stairs' },
+  ramp:      { name: 'Ramp',        color: '#b98c55', max: 8,  kind: 'place', piece: 'ramp' },
+  fence:     { name: 'Fence',       color: '#b98c55', max: 32, kind: 'place', piece: 'fence' },
+  planter:   { name: 'Planter Box', color: '#8a5a2a', max: 6,  kind: 'place', piece: 'planter' },
+  lantern:   { name: 'Lantern',     color: '#f2b84a', max: 8,  kind: 'place', piece: 'lantern' },
+});
+Object.assign(ICONS, {
+  window: (g, h) => { h.poly([[8, 10], [56, 10], [56, 54], [8, 54]], '#c79a5e', h.dark); h.poly([[20, 20], [44, 20], [44, 44], [20, 44]], '#9fd4e8', h.dark); h.line(32, 20, 32, 44, 2, '#7a5430'); h.line(20, 32, 44, 32, 2, '#7a5430'); },
+  stonewall: (g, h) => { h.poly([[8, 10], [56, 10], [56, 54], [8, 54]], '#8f8f88', h.dark); for (let i = 1; i < 4; i++) h.line(8, 10 + i * 11, 56, 10 + i * 11, 2, 'rgba(0,0,0,.35)'); for (let r = 0; r < 4; r++) for (let k = 1; k < 3; k++) h.line(8 + k * 16 + (r % 2) * 8, 10 + r * 11, 8 + k * 16 + (r % 2) * 8, 21 + r * 11, 2, 'rgba(0,0,0,.35)'); },
+  stairs: (g, h) => { for (let i = 0; i < 5; i++) h.poly([[8 + i * 10, 54 - i * 9], [58, 54 - i * 9], [58, 54 - i * 9 + 9], [8 + i * 10, 54 - i * 9 + 9]], i % 2 ? '#c79a5e' : '#b98c55', h.dark); },
+  ramp: (g, h) => { h.poly([[6, 50], [58, 50], [58, 18]], '#c79a5e', h.dark); h.line(6, 50, 58, 18, 3, '#8a6238'); },
+  fence: (g, h) => { for (const x of [12, 32, 52]) h.poly([[x - 4, 54], [x - 4, 16], [x, 10], [x + 4, 16], [x + 4, 54]], '#b98c55', h.dark); h.line(8, 26, 56, 26, 4, '#c79a5e'); h.line(8, 40, 56, 40, 4, '#c79a5e'); },
+  planter: (g, h) => { h.poly([[8, 34], [56, 34], [50, 54], [14, 54]], '#8a5a2a', h.dark); h.poly([[8, 34], [56, 34], [56, 40], [8, 40]], '#3b2a1a'); for (const x of [18, 32, 46]) { h.line(x, 36, x, 20, 3, '#3d8f3d'); h.circ(x, 18, 4, '#c2305a'); } },
+  lantern: (g, h) => { h.poly([[24, 18], [40, 18], [44, 52], [20, 52]], '#f2b84a', h.dark); h.poly([[26, 24], [38, 24], [40, 48], [24, 48]], '#ffe9a0'); h.line(22, 12, 42, 12, 4, '#4a4d52'); h.line(32, 4, 32, 12, 3, '#4a4d52'); },
+});
+RECIPES.push(
+  { out: 'window',    qty: 1, needs: { plank: 3, stick: 2 },             tab: 'Build' },
+  { out: 'stonewall', qty: 1, needs: { stone: 8, plank: 1 },             tab: 'Build' },
+  { out: 'stairs',    qty: 1, needs: { plank: 7 },                       tab: 'Build' },
+  { out: 'ramp',      qty: 1, needs: { plank: 4, stick: 2 },             tab: 'Build' },
+  { out: 'fence',     qty: 2, needs: { plank: 2, stick: 2 },             tab: 'Build' },
+  { out: 'planter',   qty: 1, needs: { plank: 4, stone: 2 },             tab: 'Build' },
+  { out: 'lantern',   qty: 1, needs: { stick: 2, stone: 2, plank: 1 },   tab: 'Build' },
+);
