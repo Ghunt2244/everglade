@@ -12,6 +12,7 @@ import { Inventory, ITEMS } from './inventory.js';
 import { Survival } from './survival.js';
 import { Builder } from './build.js';
 import { Fauna } from './fauna.js';
+import { Ambient } from './ambient.js';
 
 const params = new URLSearchParams(location.search);
 let savedQ = null;
@@ -82,6 +83,8 @@ const builder = new Builder({ scene, world, camera, inv, surv, toast: (m) => toa
 surv.builder = builder; surv.mods.push(builder);
 const fauna = new Fauna({ scene, world, camera, surv });
 surv.fauna = fauna; surv.mods.push(fauna);
+const ambient = new Ambient({ scene, camera, world, surv });
+surv.mods.push(ambient); window.EVAMB = ambient;
 controls.groundFn = (x, z, y) => builder.groundFn(x, z, y);
 controls.collide = (p, y) => builder.collide(p, y);
 

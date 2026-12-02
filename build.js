@@ -420,7 +420,7 @@ export class Builder {
     if (h && h.def.cook) {
       const cf = this.nearestCampfire(4.5);
       if (cf) {
-        if (this.inv.canFit(h.def.cook, 1)) { this.inv.remove(h.id, 1); this.inv.add(h.def.cook, 1); sfx('eat'); this.toast('COOKED MEAT'); }
+        if (this.inv.canFit(h.def.cook, 1)) { this.inv.remove(h.id, 1); this.inv.add(h.def.cook, 1); sfx('eat'); this.toast('COOKED ' + ITEMS[h.def.cook].name.toUpperCase()); }
         else this.toast('INVENTORY FULL');
         return true;
       }

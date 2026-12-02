@@ -10,6 +10,8 @@ export const ITEMS = {
   feather: { name: 'Feather', color: '#f4f4f4', max: 32, kind: 'res' },
   crystal: { name: 'Crystal', color: '#6fd6ff', max: 16, kind: 'res' },
   // food
+  fish:    { name: 'Raw Fish', color: '#7aa5b8', max: 16, kind: 'food', food: 8, hp: -3, cook: 'cookedfish' },
+  cookedfish: { name: 'Cooked Fish', color: '#c88a4a', max: 16, kind: 'food', food: 30, hp: 6 },
   berries: { name: 'Berries', color: '#c2305a', max: 32, kind: 'food', food: 9, hp: 0 },
   flower:  { name: 'Flower',  color: '#f2b134', max: 32, kind: 'res' },
   meat:    { name: 'Raw Meat', color: '#c8505a', max: 16, kind: 'food', food: 10, hp: -4, cook: 'cooked' },
@@ -74,6 +76,8 @@ export function iconURL(id) {
     case 'feather': poly([[12, 52], [20, 28], [44, 8], [52, 14], [40, 40]], '#f6f6f6', dark); line(14, 52, 46, 12, 2, '#aaa'); break;
     case 'crystal': poly([[32, 6], [46, 28], [38, 58], [26, 58], [18, 28]], col, 'rgba(255,255,255,.7)'); poly([[32, 6], [38, 30], [26, 30]], '#c9f1ff'); break;
     case 'berries': circ(22, 38, 11, '#c2305a'); circ(40, 34, 11, '#a82350'); circ(32, 22, 9, '#d5486f'); line(32, 12, 34, 4, 3, '#3d8f3d'); circ(19, 34, 3, 'rgba(255,255,255,.5)'); break;
+    case 'fish': poly([[8, 32], [22, 20], [42, 22], [52, 32], [42, 42], [22, 44]], '#7aa5b8', dark); poly([[50, 32], [60, 20], [60, 44]], '#3a5c6a'); circ(18, 30, 2.5, '#0c0c0e'); break;
+    case 'cookedfish': poly([[8, 32], [22, 20], [42, 22], [52, 32], [42, 42], [22, 44]], '#c88a4a', dark); poly([[50, 32], [60, 20], [60, 44]], '#8a5a2a'); circ(18, 30, 2.5, '#0c0c0e'); line(24, 26, 24, 38, 2, 'rgba(60,25,10,.6)'); line(32, 26, 32, 38, 2, 'rgba(60,25,10,.6)'); break;
     case 'flower': for (let i = 0; i < 6; i++) { const a = i * 1.047; circ(32 + Math.cos(a) * 13, 28 + Math.sin(a) * 13, 8, '#f6c64e'); } circ(32, 28, 7, '#c2602a'); line(32, 38, 32, 58, 3, '#3d8f3d'); break;
     case 'meat': poly([[10, 30], [24, 14], [46, 14], [56, 30], [48, 50], [22, 52]], col, dark); circ(44, 22, 6, '#f0e0d0'); break;
     case 'cooked': poly([[10, 30], [24, 14], [46, 14], [56, 30], [48, 50], [22, 52]], col, dark); circ(44, 22, 6, '#f0e0d0'); line(20, 32, 40, 40, 3, 'rgba(60,25,10,.6)'); break;
