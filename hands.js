@@ -86,7 +86,7 @@ export const DEFAULT_GRIP = { pos: [0, 0, 0], rot: [0, 0, 0], scale: 1 };
 export const BLOCK_SCALE = { scale: 0.62 };
 export const GRIP = {};
 // long handled tools: slide forward so the butt of the handle sits in the palm instead of running back through the forearm
-for (const id of ['axe', 'club', 'pickaxe', 'ironaxe', 'ironpick', 'stick']) GRIP[id] = { pos: [0, 0.015, -0.13], rot: [0.12, 0, 0] };
+for (const id of ['axe', 'club', 'pickaxe', 'ironaxe', 'ironpick', 'stick']) GRIP[id] = { pos: [0, -0.005, -0.13], rot: [0.12, 0, 0] };
 GRIP.spear = { pos: [0, 0.01, -0.2], rot: [0.1, 0, 0] };
 GRIP.rod = { pos: [0, 0.02, -0.14], rot: [0.3, 0, 0] };
 GRIP.ironsword = { pos: [0, 0.02, -0.04], rot: [0.1, 0, 0] };
@@ -129,12 +129,14 @@ export class Hands {
     this.lookX = 0; this.lookY = 0;
     this.lastYaw = 0; this.lastPitch = 0;
     // smoothed pose values
-    this.s = { sprint: 0, air: 0, fly: 0, held: 0 };
+    this.s = { sprint: 0, air: 0, fly: 0, held: 0, rest: 0 };
+    this.idleT = 0;
   }
 
   resize(aspect) { this.cam.aspect = aspect; this.cam.updateProjectionMatrix(); }
 
-  swing() { if (this.swingT < 0) this.swingT = 0; }
+  swing() { if (this.swingT < 0) this.swingT = 0; this.idleT = 0; }
+  wake() { this.idleT = 0; }
 
   getGrip(id) { const g = GRIP[id] || {}; return { pos: g.pos || DEFAULT_GRIP.pos, rot: g.rot || DEFAULT_GRIP.rot, scale: g.scale || 1 }; }
 
@@ -149,7 +151,7 @@ export class Hands {
 
   setHeld(id) {
     if (id === this.heldId) return;
-    this.heldId = id;
+    this.heldId = id; this.idleT = 0;
     if (this.heldMesh) { this.gripNode.remove(this.heldMesh); this.heldMesh = null; }
     if (id && HELD[id]) {
       this.heldMesh = HELD[id]();
@@ -181,6 +183,10 @@ export class Hands {
     this.lookX = lerp(this.lookX, Math.max(-0.12, Math.min(0.12, dyaw * 3)), k(10));
     this.lookY = lerp(this.lookY, Math.max(-0.12, Math.min(0.12, dpit * 3)), k(10));
 
+    // idle rest: when you stand still and are not looking around, the arms (and the item they hold) drop out of view
+    const moving = st.speed > 0.4, looking = Math.abs(dyaw) + Math.abs(dpit) > 0.0015;
+    if (moving || looking || this.swingT >= 0 || !st.grounded || st.fly || st.sprint) this.idleT = 0; else this.idleT += dt;
+    s.rest = lerp(s.rest, this.idleT > 2.2 && !this.keepUp ? 1 : 0, k(this.idleT > 2.2 ? 2.2 : 9));
     const walk = st.bobAmp * (0.55 + 0.45 * Math.min(1, st.speed / 5));
     const ph = st.bobPhase;
     const swingAmp = lerp(1, 1.6, s.sprint);
@@ -246,11 +252,12 @@ export class Hands {
         }
       }
 
+      py -= s.rest * 0.85; rx -= s.rest * 0.35; px += side * s.rest * 0.12;
       a.pivot.position.set(px, py, pz);
       a.pivot.rotation.set(rx, ry, rz, 'YXZ');
       // forearm bend + hand curl
       a.arm.rotation.x = -0.1 - s.sprint * 0.15 - s.air * 0.05;
-      const curl = isR && this.heldId ? 1.1 : 0.35 + s.sprint * 0.35 + Math.sin(t * 1.1 + side) * 0.04;
+      const curl = isR && this.heldId ? 1.45 : 0.35 + s.sprint * 0.35 + Math.sin(t * 1.1 + side) * 0.04;
       a.fingers.forEach((f, i) => { f.rotation.x = -curl * (0.8 + (i % 2) * 0.15); });
       a.thumb.rotation.x = -curl * 0.6;
     }
