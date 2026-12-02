@@ -11,6 +11,7 @@ import { Hands } from './hands.js';
 import { Inventory, ITEMS } from './inventory.js';
 import { Survival } from './survival.js';
 import { Builder } from './build.js';
+import { Fauna } from './fauna.js';
 
 const params = new URLSearchParams(location.search);
 let savedQ = null;
@@ -79,6 +80,8 @@ const surv = new Survival({
 });
 const builder = new Builder({ scene, world, camera, inv, surv, toast: (m) => toast(m) });
 surv.builder = builder; surv.mods.push(builder);
+const fauna = new Fauna({ scene, world, camera, surv });
+surv.fauna = fauna; surv.mods.push(fauna);
 controls.groundFn = (x, z, y) => builder.groundFn(x, z, y);
 controls.collide = (p, y) => builder.collide(p, y);
 
@@ -489,6 +492,7 @@ window.THREE = THREE;
 window.EVINV = inv;
 window.EVSURV = surv;
 window.EVBUILD = builder;
+window.EVFAUNA = fauna;
 window.EVHANDS = hands;
 window.__world = { grass, trees, scene, renderer, camera };
 window.EV = {
