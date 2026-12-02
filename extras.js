@@ -288,6 +288,23 @@ export class Extras {
     if (this.bagMesh) this.bagMesh.rotation.y += dt * 0.4;
     this.ach = (this.ach || 0) - dt; if (this.ach <= 0) { this.ach = 1.5; if (!S.dead) this.checkAch(); }
     this.audio.update(dt);
+    this.swim(dt);
+  }
+  swim(dt) {
+    const S = this.surv, c = S.controls;
+    if (!this.br) {
+      this.br = document.createElement('div'); this.br.id = 'breath';
+      this.br.style.cssText = 'position:fixed;left:50%;bottom:150px;transform:translateX(-50%);width:160px;height:8px;border-radius:4px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);display:none;z-index:4;pointer-events:none';
+      this.br.innerHTML = '<div style="height:100%;width:100%;border-radius:3px;background:#7fd8ff"></div>'; document.body.appendChild(this.br); this.breath = 1;
+    }
+    if (S.dead || !c.swimming) { this.breath = Math.min(1, (this.breath || 1) + dt * 0.5); this.br.style.display = 'none'; this.swimT = 0; return; }
+    S.stam = Math.max(0, S.stam - (Math.hypot(c.vel.x, c.vel.z) > 1.5 ? 4 : 0.8) * dt);
+    this.swimT = (this.swimT || 0) + dt; if (S.stats) S.stats.swam = (S.stats.swam || 0) + dt;
+    if (c.breathing) this.breath = Math.min(1, this.breath + dt * 0.6); else this.breath = Math.max(0, this.breath - dt / 22);
+    this.br.style.display = this.breath < 0.999 ? 'block' : 'none';
+    this.br.firstChild.style.width = (this.breath * 100) + '%';
+    if (this.breath <= 0) { this.drownT = (this.drownT || 0) + dt; if (this.drownT > 1) { this.drownT = 0; S.damage(8, 'You drowned.'); } }
+    else this.drownT = 0;
   }
 }
 

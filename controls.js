@@ -138,6 +138,12 @@ export class Controls {
     try { const r = this.dom.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* headless */ }
   }
 
+  _swimCheck(gnd) {
+    const depth = 0 - gnd(this.camera.position.x, this.camera.position.z);
+    this.swimming = this.swimming ? depth > 1.0 : depth > 1.25;
+    return this.swimming;
+  }
+
   update(dt) {
     if (!this.enabled) return;
     const cam = this.camera;
@@ -170,7 +176,28 @@ export class Controls {
       cam.position.y += vy * spd * dt;
       this.vel.set(0, 0, 0);
       this.bobAmp = 0;
+    } else if (this._swimCheck(gnd)) {
+      const gh = gnd(cam.position.x, cam.position.z);
+      const spd = sprint ? 4.4 : 3.0;
+      this._st = (this._st || 0) + dt;
+      this.vel.x += (dirX * spd - this.vel.x) * Math.min(1, 4 * dt);
+      this.vel.z += (dirZ * spd - this.vel.z) * Math.min(1, 4 * dt);
+      const surfY = 0.55 + Math.sin(this._st * 1.6) * 0.04;
+      let tvy = Math.max(-1.6, Math.min(1.6, (surfY - cam.position.y) * 2.2));
+      if (k.has('Space') || this._jumpQueued) tvy = 3.0;
+      if (k.has('KeyC') || k.has('ControlLeft')) tvy = -3.0;
+      this._jumpQueued = false;
+      this.vel.y += (tvy - this.vel.y) * Math.min(1, 5 * dt);
+      cam.position.x += this.vel.x * dt;
+      cam.position.z += this.vel.z * dt;
+      cam.position.y += this.vel.y * dt;
+      if (cam.position.y > 0.62) { cam.position.y = 0.62; if (this.vel.y > 0) this.vel.y = 0; }
+      if (cam.position.y < gh + 0.45) { cam.position.y = gh + 0.45; if (this.vel.y < 0) this.vel.y = 0; }
+      this.grounded = false;
+      this.bobAmp = 0.5; this.bobPhase += dt * 1.4;
+      this.breathing = cam.position.y > -0.05;
     } else {
+      this.swimming = false; this.breathing = true;
       const spd = (sprint ? 11.5 : 5.4) * this.speedMul;
       const accel = this.grounded ? 40 : 12;
       this.vel.x += (dirX * spd - this.vel.x) * Math.min(1, accel * dt);

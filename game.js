@@ -62,7 +62,7 @@ const pool = new GenPool(WORLD_SEED, 3);
 const terrainMat = makeTerrainMaterial(env);
 const streamer = new TerrainStreamer(scene, world, pool, terrainMat, quality);
 const sky = new SkyRig(scene, quality);
-const water = makeWater(env);
+const water = makeWater(env, world);
 scene.add(water.mesh);
 let trees = new TreeField(scene, world, quality.trees);
 const grassPerChunk = quality.grassCount;
@@ -482,6 +482,7 @@ function tick() {
   env.horizonUniform.value.copy(sky.uniforms.uHorizon.value);
   env.zenithUniform.value.copy(sky.uniforms.uZenith.value);
   water.update(sky, camera.position, scene);
+  { const uw = document.getElementById('uw'); if (uw) uw.style.opacity = camera.position.y < 0 ? '1' : '0'; }
   clouds.update(elapsed, camera.position, sky.cloudTint);
   motes.update(elapsed, camera.position);
   grass.update(elapsed, env.cloudDirUniform.value);
