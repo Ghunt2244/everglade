@@ -146,6 +146,7 @@ export class Controls {
 
   update(dt) {
     if (!this.enabled) return;
+    dt = Math.max(0, Math.min(dt, 1 / 20));
     const cam = this.camera;
     const gnd = (x, z) => (this.groundFn ? this.groundFn(x, z, cam.position.y - this.eyeHeight) : this.world.height(x, z));
     cam.position.sub(this._bobApplied);
@@ -214,6 +215,7 @@ export class Controls {
       if (this.collide) this.collide(cam.position, cam.position.y - this.eyeHeight);
       const floor = gnd(cam.position.x, cam.position.z) + this.eyeHeight;
       if (cam.position.y <= floor) {
+        if (!this.grounded && this.vel.y < -4) this._dipV = (this._dipV || 0) + Math.max(-1, this.vel.y / 14) * 3.2;
         cam.position.y = floor;
         this.vel.y = 0;
         this.grounded = true;
@@ -228,7 +230,12 @@ export class Controls {
     }
 
     if (this.fly && this.collide) this.collide(cam.position, cam.position.y - this.eyeHeight);
-    const bobY = Math.sin(this.bobPhase * 2) * 0.045 * this.bobAmp;
+    // camera landing dip: a damped spring (weight), plus a slow breathing sway when standing still
+    { const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n; let x = this._dip || 0, v = this._dipV || 0;
+      for (let i = 0; i < n; i++) { v += (190 * (0 - x) - 2 * 0.4 * 13.8 * v) * h; x += v * h; }
+      this._dip = x; this._dipV = v; this._br = (this._br || 0) + dt; }
+    const idleK = 1 - Math.min(1, this.bobAmp * 2);
+    const bobY = Math.sin(this.bobPhase * 2) * 0.045 * this.bobAmp + (this._dip || 0) * 0.16 + Math.sin(this._br * 1.6) * 0.004 * idleK;
     const bobX = Math.cos(this.bobPhase) * 0.03 * this.bobAmp;
     cam.rotation.order = 'YXZ';
     cam.rotation.y = this.yaw;
