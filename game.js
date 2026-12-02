@@ -70,7 +70,7 @@ let grass = new GrassField(scene, world, grassPerChunk, 64);
 let clouds = new CloudField(scene, quality.clouds);
 const motes = new Motes(scene);
 const controls = new Controls(camera, renderer.domElement, world);
-const hands = new Hands();
+const hands = new Hands(); window.EVHANDS = hands;
 hands.resize(camera.aspect);
 const inv = new Inventory({ scene, world, camera, onToast: (m) => toast(m) });
 renderer.autoClear = false;
