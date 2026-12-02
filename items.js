@@ -35,6 +35,7 @@ export const ITEMS = {
 };
 
 // qty = how many you get; needs = ingredients
+export const ICONS = {};
 export const RECIPES = [
   { out: 'plank',      qty: 2, needs: { wood: 1 },                         tab: 'Basics' },
   { out: 'axe',        qty: 1, needs: { stick: 3, stone: 2 },              tab: 'Tools' },
@@ -95,7 +96,7 @@ export function iconURL(id) {
     case 'shelter': poly([[6, 52], [32, 12], [58, 52]], '#8a6238', dark); poly([[22, 52], [32, 30], [42, 52]], '#20150c'); break;
     case 'bed': g.fillStyle = '#8a6238'; g.fillRect(8, 34, 48, 14); g.fillStyle = '#c2606a'; g.fillRect(10, 24, 44, 14); g.fillStyle = '#f2f2f2'; g.fillRect(10, 24, 12, 10); break;
     case 'chest': g.fillStyle = '#8a5a2a'; g.fillRect(8, 24, 48, 28); poly([[8, 24], [14, 12], [50, 12], [56, 24]], '#a06a34', dark); g.fillStyle = '#e6c15a'; g.fillRect(28, 28, 8, 10); break;
-    default: circ(32, 32, 16, col);
+    default: if (ICONS[id]) ICONS[id](g, { line, poly, circ, dark, col }); else circ(32, 32, 16, col);
   }
   cache[id] = c.toDataURL();
   return cache[id];

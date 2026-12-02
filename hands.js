@@ -38,7 +38,7 @@ function makeArm(side) {
   return { pivot, arm, hand, fingers, thumb };
 }
 
-const HELD = {
+export const HELD = {
   stick: () => box(0.035, 0.035, 0.55, 0x7a5430, 0, 0, -0.1),
   stone: () => { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.075, 0), new THREE.MeshLambertMaterial({ color: 0x8b8f94 })); return m; },
   berries: () => { const g = new THREE.Group(); for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshLambertMaterial({ color: 0xb02a4a })); b.position.set((i - 1) * 0.05, i === 1 ? 0.04 : 0, 0); g.add(b); } return g; },
