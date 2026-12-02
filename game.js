@@ -9,6 +9,7 @@ import { TreeField, GrassField, CloudField, Motes } from './vegetation.js';
 import { Controls } from './controls.js';
 import { Hands } from './hands.js';
 import { Inventory, ITEMS } from './inventory.js';
+import { Survival } from './survival.js';
 
 const params = new URLSearchParams(location.search);
 let savedQ = null;
@@ -67,6 +68,13 @@ const hands = new Hands();
 hands.resize(camera.aspect);
 const inv = new Inventory({ scene, world, camera, onToast: (m) => toast(m) });
 renderer.autoClear = false;
+const surv = new Survival({
+  scene, camera, world, controls, inv, hands, sky, toast: (m) => toast(m),
+  getTrees: () => trees,
+  toggleCraft: () => toggleCraft(),
+  getRespawn: () => (homes[0] ? { x: homes[0].x, z: homes[0].z, dy: 1 } : { x: spawn.x, z: spawn.z }),
+  refreshTerrain: () => { streamer.lastCx = 1e9; },
+});
 
 streamer.onChunkReady = (cx, cz, lod) => {
   if (lod > 1) return;
@@ -179,7 +187,7 @@ function openPause() {
 }
 titleEl.addEventListener('click', start);
 pauseEl.addEventListener('click', (e) => { if (e.target === pauseEl || e.target.classList.contains('ev-foot')) resume(); });
-controls.onEscape = () => { if (inv.open) return; if (started && !('ontouchstart' in window && !window.matchMedia('(pointer:fine)').matches)) openPause(); };
+controls.onEscape = () => { if (inv.open || surv.uiOpen) return; if (started && !('ontouchstart' in window && !window.matchMedia('(pointer:fine)').matches)) openPause(); };
 
 // pause menu buttons
 // quality applies in place: navigating to change ?q= would kill the File viewer's
@@ -358,11 +366,22 @@ function goHome(i) {
   toast(`HOME ${i + 1}`);
 }
 
+let homeCycle = -1;
 const sethomebtn = document.getElementById('sethomebtn');
 if (sethomebtn) sethomebtn.onclick = () => setHomeHere();
 renderHomes();
 
+function toggleCraft() {
+  if (!started || surv.dead) return;
+  if (surv.craftOpen) { surv.closeCraft(); controls.enabled = true; controls.requestLock(); }
+  else {
+    if (inv.open) toggleInv();
+    surv.openCraft(); controls.enabled = false; controls.keys.clear(); try { document.exitPointerLock?.(); } catch (e) {}
+  }
+}
 controls.onKey = (code) => {
+  if (surv.craftOpen) { if (code === 'Escape' || code === 'KeyC') toggleCraft(); return; }
+  if (started) surv.onKey(code);
   if (started && (code === 'KeyI' || code === 'KeyE')) { toggleInv(); return; }
   if (inv.open) { if (code === 'Escape') toggleInv(); return; }
   if (started && code === 'BracketRight') inv.select(inv.sel + 1);
@@ -371,7 +390,11 @@ controls.onKey = (code) => {
   if (code === 'KeyF') setFly(!controls.fly);
   if (code === 'KeyT') timebtn.onclick();
   if (code === 'KeyH' && started) setHomeHere();
-  if (started && /^Digit[1-9]$/.test(code)) goHome(Number(code.slice(5)) - 1);
+  if (started && /^Digit[1-9]$/.test(code)) {
+    if (controls.keys.has('AltLeft') || controls.keys.has('AltRight')) goHome(Number(code.slice(5)) - 1);
+    else inv.select(Number(code.slice(5)) - 1);
+  }
+  if (started && code === 'KeyG' && homes.length) { homeCycle = (homeCycle + 1) % homes.length; goHome(homeCycle); }
   if (code === 'Space') { /* keep page from scrolling */ }
 };
 function toggleInv() {
@@ -382,8 +405,14 @@ function toggleInv() {
 inv.btn.onclick = (e) => { e.stopPropagation(); toggleInv(); };
 document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && inv.open) toggleInv(); });
 document.addEventListener('wheel', (e) => { if (started && controls.locked && !inv.open) inv.select(inv.sel + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
-document.addEventListener('mousedown', (e) => { if (e.button === 0 && started && controls.locked && !inv.open) hands.swing(); });
-renderer.domElement.addEventListener('touchstart', () => { if (document.body.classList.contains('touch') && started) { /* tap = swing */ hands.swing(); } }, { passive: true });
+let mouseHeld = false;
+document.addEventListener('mousedown', (e) => {
+  if (!started || !controls.locked || inv.open || surv.uiOpen) return;
+  if (e.button === 0) { mouseHeld = true; surv.primary(); }
+  if (e.button === 2) surv.secondary();
+});
+document.addEventListener('mouseup', (e) => { if (e.button === 0) mouseHeld = false; });
+document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.code === 'Escape' && !controls.locked) openPause();
@@ -419,6 +448,7 @@ function tick() {
   }
 
   controls.update(dt);
+  if (started) { if (mouseHeld) surv.primary(); surv.update(dt); }
   hands.setHeld(inv.held());
   hands.update(dt, {
     speed: Math.hypot(controls.vel.x, controls.vel.z), grounded: controls.grounded, vy: controls.vel.y,
@@ -449,6 +479,7 @@ function tick() {
 // ---------- debug interface ----------
 window.THREE = THREE;
 window.EVINV = inv;
+window.EVSURV = surv;
 window.EVHANDS = hands;
 window.__world = { grass, trees, scene, renderer, camera };
 window.EV = {

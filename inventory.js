@@ -2,15 +2,8 @@
 import * as THREE from './three.module.min.js';
 import { SEA } from './world.js';
 
-export const ITEMS = {
-  stick:   { name: 'Stick',   color: '#8a6238', max: 64 },
-  stone:   { name: 'Stone',   color: '#9aa0a6', max: 64 },
-  berries: { name: 'Berries', color: '#c2305a', max: 32 },
-  shell:   { name: 'Shell',   color: '#f2d9c4', max: 32 },
-  feather: { name: 'Feather', color: '#f4f4f4', max: 32 },
-  flower:  { name: 'Flower',  color: '#f2b134', max: 32 },
-  crystal: { name: 'Crystal', color: '#6fd6ff', max: 16 },
-};
+import { ITEMS, iconURL } from './items.js';
+export { ITEMS };
 const SIZE = 36, HOT = 9, CELL = 13, RANGE = 52;
 
 function hash(x, z, s) {
@@ -80,6 +73,21 @@ export class Inventory {
     return n === 0;
   }
   count(id) { return this.slots.reduce((a, s) => a + (s && s.id === id ? s.n : 0), 0); }
+  remove(id, n = 1) {
+    if (this.count(id) < n) return false;
+    for (let i = SIZE - 1; i >= 0 && n > 0; i--) {
+      const s = this.slots[i];
+      if (s && s.id === id) { const d = Math.min(n, s.n); s.n -= d; n -= d; if (s.n <= 0) this.slots[i] = null; }
+    }
+    this.save(); this.render();
+    return true;
+  }
+  has(needs) { return Object.entries(needs).every(([id, n]) => this.count(id) >= n); }
+  canFit(id, n) {
+    const max = ITEMS[id].max; let room = 0;
+    for (const s of this.slots) { if (!s) room += max; else if (s.id === id) room += max - s.n; }
+    return room >= n;
+  }
   held() { const s = this.slots[this.sel]; return s ? s.id : null; }
   select(i) { this.sel = (i + HOT) % HOT; this.render(); }
   dropSelected() {
@@ -95,7 +103,7 @@ export class Inventory {
 #hotbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:4px;z-index:6}
 .slot{position:relative;width:48px;height:48px;border:2px solid rgba(255,255,255,0.28);border-radius:8px;background:rgba(10,14,18,0.5);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .slot.sel{border-color:rgba(255,255,255,0.95);background:rgba(255,255,255,0.18)}
-.slot .ic{width:26px;height:26px;border-radius:50%;box-shadow:inset -3px -4px 0 rgba(0,0,0,0.25)}
+.slot .ic{width:38px;height:38px;background-size:contain;background-repeat:no-repeat;background-position:center;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .slot .n{position:absolute;right:4px;bottom:2px;font:700 11px/1 inherit;color:#fff;text-shadow:0 1px 2px #000}
 .slot .k{position:absolute;left:4px;top:2px;font:600 9px/1 inherit;color:rgba(255,255,255,0.5)}
 #helditem{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);font:600 11px/1 inherit;letter-spacing:.18em;text-transform:uppercase;color:var(--ink);text-shadow:0 1px 3px #000;z-index:6;opacity:0;transition:opacity .4s}
@@ -109,7 +117,7 @@ export class Inventory {
 #invcursor{position:fixed;pointer-events:none;z-index:40;display:none}
 #invbtn{position:fixed;left:12px;top:12px;z-index:30;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(10,14,18,.55);color:rgba(255,255,255,.85);font:600 11px/1 inherit;letter-spacing:.14em}
 body.touch #invbtn{top:56px}
-@media (max-width:520px){.slot,#invpanel .grid{--s:38px}.slot{width:38px;height:38px}#invpanel .grid{grid-template-columns:repeat(9,38px)}.slot .ic{width:20px;height:20px}}
+@media (max-width:520px){.slot,#invpanel .grid{--s:38px}.slot{width:38px;height:38px}#invpanel .grid{grid-template-columns:repeat(9,38px)}.slot .ic{width:30px;height:30px}}
 `;
     document.head.appendChild(css);
     this.hot = document.createElement('div'); this.hot.id = 'hotbar'; document.body.appendChild(this.hot);
@@ -130,7 +138,7 @@ body.touch #invbtn{top:56px}
     d.className = 'slot' + (i === this.sel ? ' sel' : '');
     if (showKey) { const k = document.createElement('div'); k.className = 'k'; k.textContent = i + 1; d.appendChild(k); }
     if (s) {
-      const ic = document.createElement('div'); ic.className = 'ic'; ic.style.background = ITEMS[s.id].color; d.appendChild(ic);
+      const ic = document.createElement('div'); ic.className = 'ic'; ic.style.backgroundImage = `url(${iconURL(s.id)})`; d.appendChild(ic);
       if (s.n > 1) { const n = document.createElement('div'); n.className = 'n'; n.textContent = s.n; d.appendChild(n); }
       d.title = ITEMS[s.id].name;
     }
@@ -155,9 +163,10 @@ body.touch #invbtn{top:56px}
       for (let i = HOT; i < SIZE; i++) { const d = this.slotEl(i, false); d.onclick = () => this.clickSlot(i); main.appendChild(d); }
       for (let i = 0; i < HOT; i++) { const d = this.slotEl(i, true); d.onclick = () => this.clickSlot(i); hot.appendChild(d); }
     }
+    if (this.onChange) this.onChange();
     const c = this.cursor;
     this.curEl.style.display = c ? 'block' : 'none';
-    if (c) this.curEl.innerHTML = `<div class="slot" style="pointer-events:none"><div class="ic" style="background:${ITEMS[c.id].color}"></div>${c.n > 1 ? `<div class="n">${c.n}</div>` : ''}</div>`;
+    if (c) this.curEl.innerHTML = `<div class="slot" style="pointer-events:none"><div class="ic" style="background-image:url(${iconURL(c.id)})"></div>${c.n > 1 ? `<div class="n">${c.n}</div>` : ''}</div>`;
   }
 
   clickSlot(i) {
@@ -180,7 +189,7 @@ body.touch #invbtn{top:56px}
   // ---- things to find in the wild ----
   spawnFor(cx, cz) {
     const r = hash(cx, cz, 11);
-    if (r > 0.55) return null;
+    if (r > 0.62) return null;
     const x = (cx + 0.15 + hash(cx, cz, 12) * 0.7) * CELL, z = (cz + 0.15 + hash(cx, cz, 13) * 0.7) * CELL;
     const h = this.world.height(x, z);
     if (h < SEA + 0.15) return null;
@@ -188,7 +197,7 @@ body.touch #invbtn{top:56px}
     let id;
     if (h < SEA + 2.5) id = q < 0.6 ? 'shell' : q < 0.85 ? 'stick' : 'feather';
     else if (h > 90) id = q < 0.5 ? 'stone' : q < 0.8 ? 'crystal' : 'feather';
-    else id = q < 0.28 ? 'stick' : q < 0.5 ? 'berries' : q < 0.72 ? 'flower' : q < 0.88 ? 'stone' : 'feather';
+    else id = q < 0.26 ? 'stick' : q < 0.42 ? 'berries' : q < 0.55 ? 'flower' : q < 0.84 ? 'stone' : 'feather';
     return { x, z, h, id };
   }
 

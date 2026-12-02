@@ -20,6 +20,11 @@ export class Controls {
     this.invertY = false;
     this._bobApplied = new THREE.Vector3();
     this.onEscape = null;
+    this.groundFn = null;   // (x, z, feetY) -> ground height (terrain + built floors)
+    this.collide = null;    // (pos, feetY) -> pushes pos out of walls
+    this.canSprint = true;
+    this.speedMul = 1;
+    this.frozen = false;
     this.onKey = null;
     this.touch = { moveId: -1, lookId: -1, mx: 0, mz: 0, lx: 0, ly: 0 };
 
@@ -136,6 +141,7 @@ export class Controls {
   update(dt) {
     if (!this.enabled) return;
     const cam = this.camera;
+    const gnd = (x, z) => (this.groundFn ? this.groundFn(x, z, cam.position.y - this.eyeHeight) : this.world.height(x, z));
     cam.position.sub(this._bobApplied);
     this._bobApplied.set(0, 0, 0);
     const k = this.keys;
@@ -147,13 +153,12 @@ export class Controls {
     fx += this.touch.mx; fz -= this.touch.mz;
     const len = Math.hypot(fx, fz);
     if (len > 1) { fx /= len; fz /= len; }
-    const sprint = k.has('ShiftLeft') || k.has('ShiftRight');
+    const sprint = (k.has('ShiftLeft') || k.has('ShiftRight')) && this.canSprint;
 
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     const dirX = (-sin * fz + cos * fx);
     const dirZ = (-cos * fz - sin * fx);
 
-    const groundH = this.world.height(cam.position.x, cam.position.z);
 
     if (this.fly) {
       const spd = sprint ? 52 : 17;
@@ -166,7 +171,7 @@ export class Controls {
       this.vel.set(0, 0, 0);
       this.bobAmp = 0;
     } else {
-      const spd = sprint ? 11.5 : 5.4;
+      const spd = (sprint ? 11.5 : 5.4) * this.speedMul;
       const accel = this.grounded ? 40 : 12;
       this.vel.x += (dirX * spd - this.vel.x) * Math.min(1, accel * dt);
       this.vel.z += (dirZ * spd - this.vel.z) * Math.min(1, accel * dt);
@@ -179,7 +184,8 @@ export class Controls {
       cam.position.x += this.vel.x * dt;
       cam.position.z += this.vel.z * dt;
       cam.position.y += this.vel.y * dt;
-      const floor = this.world.height(cam.position.x, cam.position.z) + this.eyeHeight;
+      if (this.collide) this.collide(cam.position, cam.position.y - this.eyeHeight);
+      const floor = gnd(cam.position.x, cam.position.z) + this.eyeHeight;
       if (cam.position.y <= floor) {
         cam.position.y = floor;
         this.vel.y = 0;
@@ -194,6 +200,7 @@ export class Controls {
       this.bobPhase += hSpeed * dt * 1.65;
     }
 
+    if (this.fly && this.collide) this.collide(cam.position, cam.position.y - this.eyeHeight);
     const bobY = Math.sin(this.bobPhase * 2) * 0.045 * this.bobAmp;
     const bobX = Math.cos(this.bobPhase) * 0.03 * this.bobAmp;
     cam.rotation.order = 'YXZ';

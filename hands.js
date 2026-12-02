@@ -46,6 +46,26 @@ const HELD = {
   feather: () => box(0.03, 0.005, 0.3, 0xeeeeee, 0, 0, -0.05),
   flower: () => { const g = new THREE.Group(); g.add(box(0.012, 0.012, 0.3, 0x3d8f3d, 0, 0, 0.05)); const h = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshLambertMaterial({ color: 0xf2b134 })); h.position.z = -0.12; g.add(h); return g; },
   crystal: () => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), new THREE.MeshLambertMaterial({ color: 0x6fd6ff, emissive: 0x1a5f80 })); m.scale.y = 1.6; return m; },
+
+  wood: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), new THREE.MeshLambertMaterial({ color: 0x6b4a2b })); m.rotation.z = Math.PI / 2; m.rotation.y = 0.4; return m; },
+  plank: () => box(0.22, 0.03, 0.4, 0xc79a5e, 0, 0, -0.05),
+  hide: () => box(0.24, 0.02, 0.26, 0xa2764f, 0, 0, -0.04),
+  meat: () => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 1), new THREE.MeshLambertMaterial({ color: 0xc8505a })); m.scale.set(1.3, 0.9, 1); return m; },
+  cooked: () => { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 1), new THREE.MeshLambertMaterial({ color: 0x8c4a2a })); m.scale.set(1.3, 0.9, 1); return m; },
+  axe: () => { const g = new THREE.Group(); g.add(box(0.035, 0.035, 0.55, 0x7a5430, 0, 0, -0.1)); g.add(box(0.03, 0.15, 0.13, 0xaeb4ba, 0, 0.04, -0.34)); g.add(box(0.03, 0.05, 0.05, 0x8a8f95, 0, -0.04, -0.3)); g.rotation.x = 0.35; g.scale.setScalar(0.72); return g; },
+  spear: () => { const g = new THREE.Group(); g.add(box(0.03, 0.03, 0.95, 0x8a6238, 0, 0, -0.25)); const t = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.16, 4), new THREE.MeshLambertMaterial({ color: 0xc3c8cd })); t.rotation.x = -Math.PI / 2; t.position.z = -0.78; g.add(t); g.rotation.x = 0.25; return g; },
+  club: () => { const g = new THREE.Group(); g.add(box(0.035, 0.035, 0.4, 0x7a5430, 0, 0, -0.05)); const h = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 0.22, 7), new THREE.MeshLambertMaterial({ color: 0x6b4a2b })); h.rotation.x = Math.PI / 2; h.position.z = -0.32; g.add(h); g.rotation.x = 0.35; return g; },
+  bow: () => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.014, 5, 20, Math.PI * 0.85), new THREE.MeshLambertMaterial({ color: 0x8a6238 })); m.rotation.z = Math.PI / 2 - Math.PI * 0.425; g.add(m); g.add(box(0.004, 0.008, 0.01, 0xdddddd, 0, 0, 0)); g.userData.bow = true; g.rotation.y = -Math.PI / 2; g.position.set(0, 0, -0.1); return g; },
+  arrow: () => box(0.012, 0.012, 0.5, 0xd9cfa8, 0, 0, -0.1),
+  campfire: () => { const g = new THREE.Group(); g.add(box(0.05, 0.05, 0.22, 0x6b4a2b, 0, 0, 0).rotateY(0.4)); g.add(box(0.05, 0.05, 0.22, 0x5a3f22, 0, 0.04, 0).rotateY(-0.5)); const f = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 6), new THREE.MeshBasicMaterial({ color: 0xff9a3a })); f.position.y = 0.11; g.add(f); return g; },
+  foundation: () => box(0.2, 0.05, 0.2, 0xc79a5e, 0, 0, 0),
+  wall: () => box(0.22, 0.2, 0.03, 0xc79a5e, 0, 0, 0),
+  doorway: () => { const g = new THREE.Group(); g.add(box(0.22, 0.2, 0.03, 0xc79a5e, 0, 0, 0)); g.add(box(0.08, 0.13, 0.04, 0x20150c, 0, -0.03, 0)); return g; },
+  roof: () => box(0.22, 0.04, 0.2, 0x8a5a3a, 0, 0, 0).rotateX(0.3),
+  road: () => box(0.2, 0.03, 0.2, 0xa9a18f, 0, 0, 0),
+  shelter: () => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.17, 4), new THREE.MeshLambertMaterial({ color: 0x8a6238 })); m.rotation.y = Math.PI / 4; return m; },
+  bed: () => { const g = new THREE.Group(); g.add(box(0.22, 0.05, 0.14, 0x8a6238, 0, -0.03, 0)); g.add(box(0.2, 0.05, 0.12, 0xc2606a, 0, 0.01, 0)); return g; },
+  chest: () => { const g = new THREE.Group(); g.add(box(0.2, 0.12, 0.13, 0x8a5a2a, 0, 0, 0)); g.add(box(0.2, 0.05, 0.13, 0xa06a34, 0, 0.08, 0)); return g; },
 };
 
 export class Hands {

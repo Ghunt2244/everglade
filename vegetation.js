@@ -24,7 +24,7 @@ function jitterGeo(geo, amt, seed) {
   return geo;
 }
 
-function pineGeos() {
+export function pineGeos() {
   const trunk = new THREE.CylinderGeometry(0.16, 0.3, 3.4, 6);
   trunk.translate(0, 1.7, 0);
   const c1 = jitterGeo(new THREE.ConeGeometry(2.2, 4.0, 8), 0.22, 11); c1.translate(0, 3.3, 0);
@@ -41,6 +41,8 @@ export class TreeField {
     this.map = new Map();
     this.cursor = 0;
     this.dirty = false;
+    this.removed = new Set();
+    try { const r = JSON.parse(localStorage.getItem('ev-trees-cut') || '[]'); if (Array.isArray(r)) r.forEach((k) => this.removed.add(k)); } catch (e) {}
 
     const { trunk, canopies } = pineGeos();
     this.trunkMesh = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x4f3b2a, roughness: 1 }), capacity);
@@ -73,6 +75,7 @@ export class TreeField {
       const slope = Math.hypot(this.world.height(wx + e, wz) - this.world.height(wx - e, wz),
                                this.world.height(wx, wz + e) - this.world.height(wx, wz - e)) / (2 * e);
       if (slope > 0.55) continue;
+      if (lod <= 1 && this.removed.has(Math.round(wx * 2) + ',' + Math.round(wz * 2))) continue;
       list.push({
         x: wx, y: h - 0.15, z: wz,
         s: 0.7 + rng() * 0.85,
@@ -84,6 +87,27 @@ export class TreeField {
     }
     this.map.set(key, list);
     this.dirty = true;
+  }
+
+  // survival: find the tree trunk nearest to a world point (horizontal), within r
+  nearestTree(x, z, r) {
+    let best = null, bd = r * r;
+    for (const [key, list] of this.map) {
+      if (key.charCodeAt(0) !== 48) continue; // lod 0 only
+      for (const t of list) {
+        const dx = t.x - x, dz = t.z - z, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = t; }
+      }
+    }
+    return best;
+  }
+  cut(t) {
+    for (const list of this.map.values()) {
+      const i = list.indexOf(t);
+      if (i >= 0) { list.splice(i, 1); this.dirty = true; }
+    }
+    this.removed.add(Math.round(t.x * 2) + ',' + Math.round(t.z * 2));
+    try { localStorage.setItem('ev-trees-cut', JSON.stringify([...this.removed].slice(-6000))); } catch (e) {}
   }
 
   dropFar(px, pz, keep) {
