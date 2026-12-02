@@ -249,7 +249,7 @@ export class Fauna {
           const dx = a.x - r.p.x, dz = a.z - r.p.z, dyy = a.y + 0.5 * a.s.size * a.sc - r.p.y;
           const z0 = a.s.size * a.sc, rad = 0.5 * z0 + 0.25;
           if (dx * dx + dz * dz < rad * rad && Math.abs(dyy) < 0.7 * z0 + 0.3) {
-            this.hurt(a, 26, r.p.clone().addScaledVector(r.v, -0.05)); done = true;
+            this.hurt(a, r.dmg || 26, r.p.clone().addScaledVector(r.v, -0.05)); done = true;
             this.scene.remove(r.g); this.arrows.splice(i, 1); break;
           }
         }

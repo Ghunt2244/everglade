@@ -14,6 +14,7 @@ import { Builder } from './build.js';
 import { Fauna } from './fauna.js';
 import { Ambient } from './ambient.js';
 import { Survival2 } from './survival2.js';
+import { Tech } from './tech.js';
 
 const params = new URLSearchParams(location.search);
 let savedQ = null;
@@ -88,6 +89,7 @@ const ambient = new Ambient({ scene, camera, world, surv });
 surv.mods.push(ambient); window.EVAMB = ambient;
 const surv2 = new Survival2({ scene, camera, world, surv });
 surv.mods.push(surv2); window.EVSURV2 = surv2;
+const tech = new Tech({ scene, camera, world, surv }); surv.mods.unshift(tech); surv.mods.push({ update: () => tech.label() });
 controls.groundFn = (x, z, y) => builder.groundFn(x, z, y);
 controls.collide = (p, y) => builder.collide(p, y);
 
